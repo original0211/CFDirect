@@ -72,6 +72,43 @@ let UR德国主机 = '';
 
 let UR加拿大主机 = '';
 
+let UR美国栈主机 = '';
+
+let UR美国代理已开启 = false;
+
+let UR美国代理主机 = '';
+
+let UR美国代理端口 = 7143;
+
+const UR美国代理节点名 = '🇺🇸 美国代理-UR';
+
+// CFDirect UR 美国托管代理节点：URnetwork 官方免费 HTTPS 托管代理（token 在
+// 主机名首标签、无账密），与德/加 vless 隧道节点不同协议——clash 里是
+// type:http + tls、sing-box 里是 type:http 出站。主机/端口只从配置读，代码
+// 不内置真实值；未开启或主机为空时返回 null，各生成器输出与此前逐字一致。
+function 美国代理节点对象() {
+  if (!UR美国代理已开启 || !UR美国代理主机) return null;
+  return {
+    proto: 'http',
+    name: UR美国代理节点名,
+    server: UR美国代理主机,
+    port: UR美国代理端口,
+    tls: true,
+    sni: UR美国代理主机,
+    host: UR美国代理主机,
+    network: 'tcp',
+    path: '',
+    alpn: [],
+    fp: 'chrome',
+    uuid: '',
+    password: '',
+    flow: '',
+    encryption: 'none',
+    mode: '',
+    ech: ''
+  };
+}
+
 let 启用优选地址 = true;
 
 let 启用仓库优选 = true;
@@ -154,6 +191,10 @@ const 配置默认值 = {
   urUuid: '',
   urDeHost: 'urde.brodydung.eu.org',
   urCaHost: 'urca.brodydung.eu.org',
+  urUsStackHost: '',
+  urUsProxyEnabled: 'no',
+  urUsProxyHost: '',
+  urUsProxyPort: '7143',
   subMode: 'worker',
   warpConf: '',
   warpEps: '',
@@ -289,6 +330,10 @@ function 获取环境配置快照(环境值 = {}) {
     urUuid: ['urUuid', 'URUUID', 'UR_UUID'],
     urDeHost: ['urDeHost', 'URDEHOST', 'UR_DE_HOST'],
     urCaHost: ['urCaHost', 'URCAHOST', 'UR_CA_HOST'],
+    urUsStackHost: ['urUsStackHost', 'URUSSTACKHOST', 'UR_US_STACK_HOST'],
+    urUsProxyEnabled: ['urUsProxyEnabled', 'URUSPROXYENABLED', 'UR_US_PROXY_ENABLED'],
+    urUsProxyHost: ['urUsProxyHost', 'URUSPROXYHOST', 'UR_US_PROXY_HOST'],
+    urUsProxyPort: ['urUsProxyPort', 'URUSPROXYPORT', 'UR_US_PROXY_PORT'],
     subMode: ['subMode', 'SUB_MODE'],
     warpConf: ['warpConf', 'WARP_CONF'],
     warpEps: ['warpEps', 'WARP_EPS'],
@@ -759,6 +804,10 @@ function 构建值节点行(数量值596) {
     行列表595.push(`    password: ${处理本地值622(数量值596.password)}`);
     行列表595.push(`    udp: true`);
     行列表595.push(`    client-fingerprint: ${处理本地值622(数量值596.fp || 'chrome')}`);
+  } else if (数量值596.proto === 'http') {
+    // UR 美国托管代理：HTTPS CONNECT 代理，mihomo http 类型靠 tls:true 才走
+    // TLS（servername 在下方 tls 块统一发）；http 代理不支持 UDP，不发 udp。
+    行列表595.push(`    tls: ${数量值596.tls ? 'true' : 'false'}`);
   }
   if (数量值596.tls) {
     行列表595.push(`    servername: ${处理本地值622(服务名称指示592)}`);
@@ -789,6 +838,10 @@ function 构建值节点行(数量值596) {
 
 function 生成值值589(链接列表588, 本地值587 = {}) {
   const 节点列表586 = normalizeNodeNames(链接列表588.map(解析值链接).filter(数量值585 => 数量值585 && (数量值585.proto === 解码64('dmxlc3M=') || 数量值585.proto === 解码64('dHJvamFu'))));
+  // UR 美国托管代理是 http 协议节点、没有 vless/trojan 链接形态，直接以节点
+  // 对象追加在尾部（与 UR 住宅节点同位），名称固定、进 ⭐ 主力组。
+  const 美国代理节点586 = 美国代理节点对象();
+  if (美国代理节点586) 节点列表586.push(美国代理节点586);
   const 名称列表584 = 节点列表586.map(数量值583 => 数量值583.name);
   // CFDirect 主力组（仅 clash）：首位是钉住的 saas.sin.fan 入口节点（渲染名
   // 优选域名-01、path 无 /rg- 段，与同入口的 rg 节点靠 path 区分）；其后是 rg
@@ -805,7 +858,7 @@ function 生成值值589(链接列表588, 本地值587 = {}) {
     const 命中节点 = 节点列表586.find(节点 => 识别主力地区(节点.path) === 地区);
     if (命中节点) 主力成员584.push(命中节点.name);
   }
-  for (const 住宅节点名 of ['🇩🇪 德国住宅-UR', '🇨🇦 加拿大住宅-UR']) {
+  for (const 住宅节点名 of ['🇩🇪 德国住宅-UR', '🇨🇦 加拿大住宅-UR', '🇺🇸 美国代理-UR', '🇺🇸 美国客户端-UR']) {
     if (名称列表584.includes(住宅节点名)) 主力成员584.push(住宅节点名);
   }
   const 主力成员行 = 主力成员584.map(名称 => `      - ${处理本地值622(名称)}`).join('\n');
@@ -835,7 +888,10 @@ function 生成值值589(链接列表588, 本地值587 = {}) {
 }
 
 function 生成值值数据对象(链接列表) {
-  return JSON.stringify(buildSingboxConfig(链接列表.map(解析值链接), { dns: 自定义域名系统 }), null, 2);
+  const 已解析节点 = 链接列表.map(解析值链接);
+  const 美国代理节点sb = 美国代理节点对象();
+  if (美国代理节点sb) 已解析节点.push(美国代理节点sb);
+  return JSON.stringify(buildSingboxConfig(已解析节点, { dns: 自定义域名系统 }), null, 2);
 }
 
 const 值基础 = 解码64('aHR0cHM6Ly9mYXN0bHkuanNkZWxpdnIubmV0L2doL0FDTDRTU1IvQUNMNFNTUkBtYXN0ZXIvQ2xhc2g=');
@@ -1234,6 +1290,9 @@ async function 生成家宽链式值(链接列表) {
   // 落地隧道的握手特征很明显，前置用明文会被一眼认出来，有 TLS 节点就只用 TLS 的
   const 加密前置 = 全部前置.filter(项 => 项.tls);
   const 前置节点 = 加密前置.length ? 加密前置 : 全部前置;
+  // UR 美国托管代理（http 节点对象）同主 clash 口径追加为前置节点，进 ⭐ 主力。
+  const 美国代理节点前置 = 美国代理节点对象();
+  if (美国代理节点前置) 前置节点.push(美国代理节点前置);
   const 前置名称 = 前置节点.map(项 => 项.name);
   // CFDirect ⭐ 主力组（vg 与主 clash 同口径）：成员只从本轮实际渲染的前置
   // 节点里收——首位优选域名-01（path 无 /rg- 段的钉住入口）、其后按
@@ -1248,7 +1307,7 @@ async function 生成家宽链式值(链接列表) {
     const 命中节点 = 前置节点.find(项 => 识别主力地区(项.path) === 地区);
     if (命中节点) 主力成员.push(命中节点.name);
   }
-  for (const 住宅节点名 of ['🇩🇪 德国住宅-UR', '🇨🇦 加拿大住宅-UR']) {
+  for (const 住宅节点名 of ['🇩🇪 德国住宅-UR', '🇨🇦 加拿大住宅-UR', '🇺🇸 美国代理-UR', '🇺🇸 美国客户端-UR']) {
     if (前置名称.includes(住宅节点名)) 主力成员.push(住宅节点名);
   }
   const 域名系统 = 自定义域名系统 || 'https://223.5.5.5/dns-query';
@@ -1493,7 +1552,7 @@ async function 处理订阅请求(请求507, 用户506, 网址505 = null) {
   // 结果存图供尾部 UR 追加块取用，sni/host 仍为隧道主机名、失败仍回退域名。
   const UR预解析地址 = new Map();
   if (UR住宅节点已开启 && UR住宅标识) {
-    for (const 隧道主机 of [UR德国主机, UR加拿大主机]) {
+    for (const 隧道主机 of [UR德国主机, UR加拿大主机, UR美国栈主机]) {
       if (!隧道主机 || UR预解析地址.has(隧道主机)) continue;
       UR预解析地址.set(隧道主机, await 解析域名服务器地址(隧道主机));
     }
@@ -1601,7 +1660,7 @@ async function 处理订阅请求(请求507, 用户506, 网址505 = null) {
   // 先于预选域名桶/rg 占用共享预算），此处只取预解析结果。关闭或 urUuid 为
   // 空时不追加，输出与此前逐字一致。
   if (UR住宅节点已开启 && UR住宅标识) {
-    for (const [隧道主机, 住宅名称] of [[UR德国主机, '🇩🇪 德国住宅-UR'], [UR加拿大主机, '🇨🇦 加拿大住宅-UR']]) {
+    for (const [隧道主机, 住宅名称] of [[UR德国主机, '🇩🇪 德国住宅-UR'], [UR加拿大主机, '🇨🇦 加拿大住宅-UR'], [UR美国栈主机, '🇺🇸 美国客户端-UR']]) {
       if (!隧道主机) continue;
       const 住宅服务地址 = UR预解析地址.get(隧道主机) ?? await 解析域名服务器地址(隧道主机);
       const 住宅参数 = new URLSearchParams({
@@ -2418,6 +2477,7 @@ en: {
   const 值页面 = `<!DOCTYPE html>
     <html lang="${语言值}" dir="ltr">
     <head>
+        <script>(function(){var t='light';try{t=localStorage.getItem('cfd-theme');if(t!=='dark'&&t!=='light'){t=(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light';}}catch(e){}document.documentElement.setAttribute('data-theme',t);})();</script>
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
             <title>${翻译值.title}</title>
@@ -2434,6 +2494,7 @@ en: {
                     <option value="en" ${语言码236 === 'en' ? 'selected' : ''}>English</option>
                 </select>
             </div>
+            <button type="button" id="cdThemeToggle" class="cd-theme-toggle" aria-label="${语言码236 === 'en' ? 'Toggle dark theme' : '切换深色主题'}">${语言码236 === 'en' ? 'Dark' : '深色'}</button>
             <div class="cp-hud">
                 <span class="cp-hud-line"><span class="cp-hud-label">SYS::</span> ${翻译值.terminal}</span>
                 <span class="cp-hud-line"><span class="cp-hud-label">NODE::</span> NIGHT_CITY</span>
@@ -5301,6 +5362,27 @@ function 渲染订阅二维码(文本) {
     }
 })();
 </script>
+<script>
+// CFDirect 设计体系 v2.2 深色切换：纯呈现层。初始主题已由 <head> 内的
+// 初始化脚本在绘制前定下（localStorage「cfd-theme」优先，其次系统偏好）；
+// 这里只负责按钮文案与点击切换，不参与任何配置与订阅逻辑。
+(function () {
+    var btn = document.getElementById('cdThemeToggle');
+    if (!btn) return;
+    var en = (document.documentElement.getAttribute('lang') || '').indexOf('en') === 0;
+    function paint() {
+        var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+        btn.textContent = dark ? (en ? 'Light' : '浅色') : (en ? 'Dark' : '深色');
+    }
+    btn.addEventListener('click', function () {
+        var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', next);
+        try { localStorage.setItem('cfd-theme', next); } catch (e) {}
+        paint();
+    });
+    paint();
+})();
+</script>
     </body>
     </html>`;
   return new Response(值页面, {
@@ -5521,6 +5603,10 @@ function 更新配置值() {
   UR住宅标识 = String(有效配置.urUuid || '').trim();
   UR德国主机 = String(有效配置.urDeHost || '').trim().toLowerCase();
   UR加拿大主机 = String(有效配置.urCaHost || '').trim().toLowerCase();
+  UR美国栈主机 = String(有效配置.urUsStackHost || '').trim().toLowerCase();
+  UR美国代理已开启 = 有效配置.urUsProxyEnabled === 'yes';
+  UR美国代理主机 = String(有效配置.urUsProxyHost || '').trim().toLowerCase();
+  UR美国代理端口 = parseInt(有效配置.urUsProxyPort) || 7143;
   启用优选地址 = 有效配置.epi === 'yes';
   启用仓库优选 = 有效配置.egi === 'yes';
   启用原生地址 = 有效配置.ena === 'yes';
