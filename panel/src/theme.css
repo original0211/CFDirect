@@ -4,11 +4,17 @@
    secondary surface #F5F5F2, ink #2B2B2B (never pure black), weak text
    #8A8A84. Hierarchy comes only from spacing, size and grayscale —
    no divider lines, no card borders or shadows, no gradients.
-   The single accent, vermilion #7F0019, appears exactly once: a tiny
-   dot beside the current side-navigation item (set by the cd-current
-   class from the nav script in engine.mjs). Everything else that used
-   to be coloured — badges, toggles, focus rings, status colours — is
-   grayscale now.
+   The single accent is the site-wide page vermilion #B5322B (dark
+   theme #D95F52): a tiny dot beside the current side-navigation item
+   (set by the cd-current class from the nav script in engine.mjs),
+   plus the one 3px bar on the dashboard's lead block. Everything
+   else that used to be coloured — badges, toggles, focus rings,
+   status colours — is grayscale now.
+   Aligned to the unified Hara design system v2.2 (2026-11-29):
+   serif display titles only, one vermilion bar per screen, shadow
+   reserved for the floating toast layer, and a dark theme driven
+   by <html data-theme> (system default, header toggle, persisted
+   in localStorage key "cfd-theme" by the scripts in engine.mjs).
    Toggles render as a small ring that fills with an ink dot when on,
    followed by a quiet state word （开 / 关, On / Off by page language).
    The engine markup still carries legacy inline styles; the mapping
@@ -25,8 +31,8 @@
                 --cd-line: #E4E4DE;
                 --cd-line-soft: #ECECE7;
                 --cd-field: #C9C9C2;
-                --cd-accent: #7F0019;
-                --cd-accent-dark: #7F0019;
+                --cd-accent: #B5322B;
+                --cd-accent-dark: #B5322B;
                 --cd-accent-text: #2B2B2B;
                 --cd-ok: #2B2B2B;
                 --cd-err: #55554F;
@@ -36,7 +42,35 @@
                 --cd-radius: 4px;
                 --cd-font: "Helvetica Neue", Helvetica, Arial, "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei", sans-serif;
                 --cd-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Courier New", monospace;
+                --cd-serif: "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif;
+                --cd-float-shadow: 0 10px 32px rgba(43, 43, 43, 0.16);
             }
+            /* Design system v2.1 dark theme: the same sheet of paper
+               after lights-out. <html data-theme="dark"> is set before
+               paint by the init script in engine.mjs (a stored choice
+               wins, else the system preference). Frozen values:
+               base #131311, surface #1C1C19, text #ECECE6, muted
+               #A9A9A1, line #2C2C28, accent #D95F52. */
+            html[data-theme="dark"] {
+                color-scheme: dark;
+                --cd-bg: #131311;
+                --cd-panel: #1C1C19;
+                --cd-ink: #ECECE6;
+                --cd-ink-strong: #ECECE6;
+                --cd-muted: #A9A9A1;
+                --cd-faint: #6E6E66;
+                --cd-line: #2C2C28;
+                --cd-line-soft: #2C2C28;
+                --cd-field: #55554F;
+                --cd-accent: #D95F52;
+                --cd-accent-dark: #D95F52;
+                --cd-accent-text: #ECECE6;
+                --cd-ok: #ECECE6;
+                --cd-err: #C9C9C2;
+                --cd-warn: #A9A9A1;
+                --cd-float-shadow: 0 10px 32px rgba(0, 0, 0, 0.55);
+            }
+            html[data-theme="dark"] ::-webkit-scrollbar-thumb { background: #3A3A35; }
             * { margin: 0; padding: 0; box-sizing: border-box; }
             html, body { min-height: 100%; }
             html { scroll-behavior: smooth; }
@@ -197,6 +231,31 @@
             .cp-action-btn-danger:hover {
                 color: var(--cd-ink) !important;
                 border-bottom-color: var(--cd-ink) !important;
+            }
+            /* Theme toggle: a quiet text button in the top bar, in
+               the same voice as the other bar actions. Its label is
+               kept by the theme script in engine.mjs （深色 / 浅色，
+               Dark / Light). */
+            .cd-theme-toggle {
+                background: transparent !important;
+                border: 0 !important;
+                border-bottom: 1px solid transparent !important;
+                border-radius: 0;
+                color: var(--cd-ink) !important;
+                font-family: inherit !important;
+                font-weight: 400 !important;
+                font-size: 12px !important;
+                letter-spacing: 0.14em !important;
+                text-transform: uppercase;
+                padding: 6px 0 !important;
+                cursor: pointer;
+                white-space: nowrap;
+                text-shadow: none !important;
+                box-shadow: none !important;
+            }
+            .cd-theme-toggle:hover {
+                border-bottom-color: var(--cd-ink) !important;
+                background: transparent !important;
             }
             .cp-fab-save {
                 position: relative;
@@ -396,6 +455,11 @@
             .cp-toast.cp-toast-error::before { background: transparent; box-shadow: none; }
             .cp-toast.cp-toast-error::after { background: var(--cd-line); box-shadow: none; }
             .cp-toast.cp-toast-error .cp-toast-icon { color: var(--cd-err); text-shadow: none; }
+            /* Design system v2.2: shadow is reserved for floating
+               layers. The toast stack (and the save-feedback chip)
+               float above the sheet, so they alone lift off it;
+               every static surface stays flat. */
+            .cp-toast-stack .cp-toast, .cp-action-status, .cp-action-status.cp-err { box-shadow: var(--cd-float-shadow); }
 
             /* ================= Side navigation =================
                Text only. The current item is ink instead of gray and
@@ -480,6 +544,13 @@
                 position: relative;
                 animation: none;
             }
+            /* Design system v2.2: serif is for display type only —
+               the brand wordmark, the page title and the section
+               headings. Card small titles, labels, data and buttons
+               stay on the sans stack. */
+            .cd-brand, .title, body:not(.landing) .card > .card-title {
+                font-family: var(--cd-serif);
+            }
             .subtitle {
                 color: var(--cd-muted);
                 margin-bottom: 0;
@@ -556,6 +627,16 @@
                 border-radius: 0;
                 padding: 0;
                 background: transparent;
+            }
+            /* Design system v2.2: exactly one vermilion bar per
+               screen. It marks the dashboard's lead block — egress
+               health, the core's current exit status (direct /
+               fallback rates and connection counts). An inset bar,
+               so the borderless card style is untouched and no
+               other block carries one. */
+            .cd-dash-grid > .cd-dash-block:first-child {
+                box-shadow: inset 3px 0 0 var(--cd-accent);
+                padding-left: 16px;
             }
             .cd-dash-wide { margin-top: 44px; }
             .cd-dash-block-title {
@@ -727,12 +808,15 @@
                accent colour — the code rests in open space under the
                generated-link row. Colours are applied by CSS over the
                generator's black-on-white SVG (path = modules, rect =
-               ground), so the vendored library stays untouched. */
+               ground), so the vendored library stays untouched.
+               Functional exception to the theme: the chip's colours
+               are pinned to the light paper values in BOTH themes —
+               a QR code must scan identically in dark mode. */
             .cd-qr { margin-top: 34px; }
             .cd-qr-code { width: 136px; height: 136px; }
             .cd-qr-code svg { display: block; width: 136px; height: 136px; }
-            .cd-qr-code svg rect { fill: var(--cd-bg); }
-            .cd-qr-code svg path { fill: var(--cd-ink); }
+            .cd-qr-code svg rect { fill: #FAFAF7; }
+            .cd-qr-code svg path { fill: #2B2B2B; }
             .cd-qr-caption {
                 margin: 12px 0 0;
                 font-size: 11px;
@@ -1283,6 +1367,7 @@
                     min-height: 40px;
                 }
                 .cp-action-btn { min-height: 40px; }
+                .cd-theme-toggle { min-height: 40px; }
                 #languageSelector { min-height: 40px; }
                 .card a { padding: 8px 0; }
             }
