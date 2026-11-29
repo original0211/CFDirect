@@ -130,9 +130,10 @@ test('服务端接线：库经资产通道注入控制台页（Cloudflare / Node
 
 test('theme.css：二维码样式与 ≤760px 移动层静态口径', async () => {
   const css = await readFile(new URL('../theme.css', import.meta.url), 'utf8');
-  // 二维码：CSS 把生成库的黑/白改写为墨/纸，无朱红、无边框
-  assert.ok(/\.cd-qr-code svg path \{ fill: var\(--cd-ink\); \}/.test(css), '二维码模块应为墨色');
-  assert.ok(/\.cd-qr-code svg rect \{ fill: var\(--cd-bg\); \}/.test(css), '二维码底应为纸面色');
+  // 二维码：功能例外（设计体系 v2.2）——两色钉死浅色纸面值，深色主题下
+  // 也不随变量变，保证扫码一致；无朱红、无边框
+  assert.ok(/\.cd-qr-code svg path \{ fill: #2B2B2B; \}/.test(css), '二维码模块应钉死墨色 #2B2B2B');
+  assert.ok(/\.cd-qr-code svg rect \{ fill: #FAFAF7; \}/.test(css), '二维码底应钉死纸面色 #FAFAF7');
   // 移动层存在且关键规则在位
   const 移动块起 = css.indexOf('@media (max-width: 760px)');
   assert.ok(移动块起 >= 0, '应存在 ≤760px 媒体查询');
