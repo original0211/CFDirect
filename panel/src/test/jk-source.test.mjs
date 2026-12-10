@@ -112,6 +112,11 @@ test('vg 分组色点系：新组名/主组第一/自动间隔 600/引用跟随�
     const 主组段 = body.slice(组序[0], 组序[1]);
     const 成员序 = ['🟡 CF直连', '🟢 家宽自动', '🔵 家宽节点', 'DIRECT'].map(x => 主组段.indexOf(x));
     assert.ok(成员序.every((v, i) => v >= 0 && (i === 0 || v > 成员序[i - 1])), '主组成员顺序不对：' + 成员序.join(','));
+    // CF直连：url-test 探测间隔 1800 + lazy（探测经济性）
+    const 直连段 = body.slice(组序[1], 组序[2]);
+    assert.ok(直连段.includes('type: url-test'), 'CF直连应为 url-test');
+    assert.ok(直连段.includes('interval: 1800'), 'CF直连间隔应为 1800');
+    assert.ok(直连段.includes('lazy: true'), 'CF直连应启用 lazy');
     // 家宽自动：fallback + interval 600 + lazy 不变（新序下它在组序[2]，家宽节点在组序[3]）
     const 自动段 = body.slice(组序[2], 组序[3]);
     assert.ok(自动段.includes('type: fallback'), '家宽自动应为 fallback');
