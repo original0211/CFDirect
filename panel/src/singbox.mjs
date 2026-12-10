@@ -45,15 +45,27 @@ function nodeOutbound(node) {
   if (node.proto === 'vless') {
     outbound.uuid = node.uuid;
     if (node.flow) outbound.flow = node.flow;
-  } else outbound.password = node.password;
-  if (node.tls && !(node.proto === 'trojan' && node.security === 'none')) {
+  } else if (node.proto === 'trojan') outbound.password = node.password;
+  // http（UR 美国托管代理）：无账密，token 在 server 主机名首标签里，不发 password。
+  // security 是协议层明确声明，优先于 tls 布尔值；只有 security 缺失时才看 tls。
+  const security = node.security === null || node.security === undefined || node.security === ''
+    ? null
+    : String(node.security).trim().toLowerCase();
+  const tlsEnabled = security === null ? !!node.tls : ['tls', 'reality'].includes(security);
+  if (tlsEnabled) {
+    const serverName = hostname(node.sni || node.host || node.server);
     outbound.tls = {
       enabled: true,
-      server_name: hostname(node.sni || node.host || node.server),
+      // IP 不是合法 SNI。无域名 sni/host 时省略 server_name，让 sing-box 按
+      // server 地址做 TLS 校验且不发送 IP 型 SNI，比硬塞 IP 更安全。
+      ...(serverName && !isIP(serverName) ? { server_name: serverName } : {}),
       insecure: false,
       utls: { enabled: true, fingerprint: node.fp || 'chrome' },
     };
-    if (node.alpn?.length) outbound.tls.alpn = [...node.alpn];
+    const alpn = Array.isArray(node.alpn)
+      ? node.alpn.map(value => String(value)).filter(Boolean)
+      : (node.alpn ? [String(node.alpn)] : []);
+    if (alpn.length) outbound.tls.alpn = alpn;
     if (node.ech) outbound.tls.ech = { enabled: true };
   }
   // 此内核同时提供WS入口，sing-box没有原生XHTTP传输，沿用对应的WS接入。
@@ -84,9 +96,17 @@ function remoteDns(address) {
 }
 
 export function buildSingboxConfig(parsedNodes, options = {}) {
-  const nodes = normalizeNodeNames(parsedNodes.filter(node => node && ['vless', 'trojan'].includes(node.proto)));
+  const nodes = normalizeNodeNames(parsedNodes.filter(node => node && ['vless', 'trojan', 'http'].includes(node.proto)));
   const names = nodes.map(node => node.name);
-  const dns = remoteDns(options.dns);
+  let dns;
+  try {
+    dns = remoteDns(options.dns);
+  } catch (error) {
+    // 配置生成 fail-open：坏的自定义 DNS 不应让整份订阅生成失败。
+    // remoteDns 本身仍抛错，保留给需要严格校验的直接调用方。
+    console.warn('[cfdirect] sing-box DNS 配置无效，已回落默认 DoH:', error.message);
+    dns = remoteDns('https://223.5.5.5/dns-query');
+  }
   const bootstrapDomains = [...new Set([...nodes.flatMap(node => [node.server, node.sni, node.host]), dns.server].map(hostname).filter(value => value && !isIP(value)))];
   const preferred = names.length ? autoTag : 'direct';
   const choices = names.length ? [autoTag, ...names, 'direct'] : ['direct'];
@@ -118,7 +138,7 @@ export function buildSingboxConfig(parsedNodes, options = {}) {
     ],
     outbounds: [
       { type: 'selector', tag: 'select', outbounds: choices, default: preferred },
-      ...(names.length ? [{ type: 'urltest', tag: autoTag, outbounds: names, url: 'https://www.gstatic.com/generate_204', interval: '5m', tolerance: 50, idle_timeout: '30m', interrupt_exist_connections: false }] : []),
+      ...(names.length ? [{ type: 'urltest', tag: autoTag, outbounds: names, url: 'https://www.gstatic.com/generate_204', interval: '30m', tolerance: 50, idle_timeout: '30m', interrupt_exist_connections: false }] : []),
       ...groups,
       ...nodes.map(nodeOutbound),
       { type: 'direct', tag: 'direct' },
