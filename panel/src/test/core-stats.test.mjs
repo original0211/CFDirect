@@ -146,6 +146,56 @@ test('控制台新形态：CFDIRECT 品牌、仪表盘区、侧栏导航、无�
   assert.ok(!/FX/.test(html.replace('Free CPU', '')), '不应出现 FX 特效开关字样');
   const bridge = await readFile(new URL('../bridge.js', import.meta.url), 'utf8');
   assert.ok(bridge.includes('/api/core-stats'));
+  assert.ok(bridge.includes('/api/ur-status'), '仪表盘应独立拉取 UR 状态');
   assert.ok(bridge.includes('cdDashBody'));
+  assert.ok(bridge.includes('if (total < 100)'), '小样本警告阈值应为连接总数 < 100');
+  assert.ok(bridge.includes('dashSmallSample'), '小样本警告文案应在桥接层');
   new Function(bridge);
 });
+
+test('/api/ur-status：开启时返回德/加通断与检查时间，未开启整行关闭', async () => fixture(async ({ values, host, request }) => {
+  const { resetUrStatusCache } = await import('../ur-status.mjs');
+  const urStatus = body => request('/api/ur-status', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  let calls = 0;
+  globalThis.__CFDIRECT_UR_STATUS_DEPS__ = {
+    validate: false,
+    now: Date.parse('2026-12-11T00:00:00.000Z'),
+    fetchImpl: async url => {
+      calls++;
+      if (String(url).includes('urde.')) return new Response(null, { status: 404 });
+      throw new Error('tunnel down');
+    }
+  };
+  try {
+    values.set('c', JSON.stringify({
+      ae: 'yes', yx: '104.16.1.1:443#节点', ev: 'yes', epi: 'yes', epd: 'no', egi: 'no', ena: 'no',
+      urEnabled: 'yes', urUuid: UUID, urDeHost: 'urde.example.org', urCaHost: 'urca.example.org'
+    }));
+    resetUrStatusCache();
+    const enabled = await urStatus({ host, uuid: UUID });
+    assert.equal(enabled.status, 200);
+    assert.deepEqual(await enabled.json(), {
+      enabled: true,
+      checkedAt: '2026-12-11T00:00:00.000Z',
+      de: { host: 'urde.example.org', up: true },
+      ca: { host: 'urca.example.org', up: false }
+    });
+    assert.equal(calls, 2);
+
+    values.set('c', JSON.stringify({
+      ae: 'yes', yx: '104.16.1.1:443#节点', ev: 'yes', epi: 'yes', epd: 'no', egi: 'no', ena: 'no',
+      urEnabled: 'no', urUuid: UUID, urDeHost: 'urde.example.org', urCaHost: 'urca.example.org'
+    }));
+    const disabled = await urStatus({ host, uuid: UUID });
+    assert.equal(disabled.status, 200);
+    assert.deepEqual(await disabled.json(), { enabled: false });
+    assert.equal(calls, 2, 'UR 未开启时不应发起隧道检查');
+  } finally {
+    delete globalThis.__CFDIRECT_UR_STATUS_DEPS__;
+    resetUrStatusCache();
+  }
+}));
