@@ -221,14 +221,19 @@ function 归一配置开关(值, 默认启用 = false) {
 }
 
 // 国家节点地区清洗（与 country.mjs 的 sanitizeCountryRegions 同口径：
-// 只留数据源覆盖的 7 个代码、去重保序、清洗后为空回落默认全量）。
+// 只留数据源覆盖的 25 个代码、去重保序；未设置回落默认全量，显式设置但
+// 全部非法则保持为空，不悄悄扩成全量地区）。
 const 国家地区合法代码 = ['HK', 'JP', 'KR', 'SG', 'TW', 'US', 'CA', 'DE', 'FR', 'GB', 'NL', 'SE', 'ES', 'IT', 'PL', 'CH', 'FI', 'CZ', 'AT', 'DK', 'IE', 'NO', 'BE', 'PT', 'AU'];
 function 清洗国家地区(值) {
+  if (值 === null || 值 === undefined) return 国家地区合法代码.join(',');
+  if (Array.isArray(值) && 值.length === 0) return '';
+  const 原文 = Array.isArray(值) ? 值.join(',') : String(值);
+  if (!原文.trim()) return 国家地区合法代码.join(',');
   const 结果 = [];
-  for (const 片段 of String(值 ?? '').toUpperCase().split(/[^A-Z]+/)) {
+  for (const 片段 of 原文.toUpperCase().split(/[^A-Z]+/)) {
     if (片段 && 国家地区合法代码.includes(片段) && !结果.includes(片段)) 结果.push(片段);
   }
-  return 结果.length ? 结果.join(',') : 国家地区合法代码.join(',');
+  return 结果.join(',');
 }
 
 // 国家节点统一入口域名清洗（与 country.mjs 的 sanitizeCountryEntryDomain 同口径）：
@@ -867,7 +872,7 @@ function 生成值值589(链接列表588, 本地值587 = {}) {
   const 值值580 = ['proxies:'];
   for (const 数量值579 of 节点列表586) 值值580.push(构建值节点行(数量值579));
   const 节点仅 = 名称列表584.length ? 名称列表584.map(数量值578 => `      - ${处理本地值622(数量值578)}`).join('\n') : '      - DIRECT';
-  const 值值577 = [解码64('cHJveHktZ3JvdXBzOg=='), ...(主力成员584.length ? ['  - name: "⭐ 主力"', '    type: select', '    proxies:', 主力成员行] : []), '  - name: "🚀 节点选择"', '    type: select', '    proxies:', ...(主力成员584.length ? ['      - "⭐ 主力"'] : []), '      - "♻️ 自动选择"', '      - "🎯 全球直连"', 节点仅, '  - name: "♻️ 自动选择"', '    type: url-test', '    url: https://www.gstatic.com/generate_204', '    interval: 300', '    tolerance: 50', '    lazy: true', '    proxies:', 节点仅, '  - name: "🌍 国外媒体"', '    type: select', '    proxies:', 处理值选择值(名称列表584), '  - name: "📺 哔哩哔哩"', '    type: select', '    proxies:', 处理值选择值(名称列表584, {
+  const 值值577 = [解码64('cHJveHktZ3JvdXBzOg=='), ...(主力成员584.length ? ['  - name: "⭐ 主力"', '    type: select', '    proxies:', 主力成员行] : []), '  - name: "🚀 节点选择"', '    type: select', '    proxies:', ...(主力成员584.length ? ['      - "⭐ 主力"'] : []), '      - "♻️ 自动选择"', '      - "🎯 全球直连"', 节点仅, '  - name: "♻️ 自动选择"', '    type: url-test', '    url: https://www.gstatic.com/generate_204', '    interval: 1800', '    tolerance: 50', '    lazy: true', '    proxies:', 节点仅, '  - name: "🌍 国外媒体"', '    type: select', '    proxies:', 处理值选择值(名称列表584), '  - name: "📺 哔哩哔哩"', '    type: select', '    proxies:', 处理值选择值(名称列表584, {
     directFirst: true
   }), '  - name: "📹 油管视频"', '    type: select', '    proxies:', 处理值选择值(名称列表584, {
     extraGroups: ['🌍 国外媒体']
@@ -1386,7 +1391,7 @@ async function 生成家宽链式值(链接列表) {
   分组段.push('  - name: "' + 节点选择 + '"', '    type: select', '    proxies:', 主选列表.join('\n'));
   if (前置名称.length) {
     分组段.push('  - name: "' + 前置组名 + '"', '    type: url-test',
-      '    url: https://www.gstatic.com/generate_204', '    interval: 300', '    tolerance: 50',
+      '    url: https://www.gstatic.com/generate_204', '    interval: 1800', '    tolerance: 50', '    lazy: true',
       '    proxies:', 列出(前置名称));
   }
   // 全量几十个节点，测一轮就是几十次握手，间隔取 600 平衡新鲜与开销、用到才测
