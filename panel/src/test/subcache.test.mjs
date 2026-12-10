@@ -12,11 +12,11 @@ const UUID = '351c9981-04b6-4103-aa4b-864aa9c91469';
 const coreSource = await readFile(process.env.CFNEW_TEST_CORE || new URL('./core-fixture.mjs', import.meta.url), 'utf8');
 const worker = (await import('data:text/javascript;base64,' + Buffer.from(coreSource.replace(/import\s*\{\s*connect as ([^}]+)\}\s*from\s*['"]cloudflare:sockets['"];/, (_, name) => 'const ' + name.trim() + ' = () => { throw new Error("隔离测试不建立代理连接"); };')).toString('base64'))).default;
 
-test('键归一化：维度齐全才同键，target/UA/方法/host/uuid 任一不同即异键', () => {
+test('键归一化：target/方法/host/uuid 任一不同即异键，UA 不入键', () => {
   const base = { host: 'https://w.example', uuid: UUID, target: 'clash', agent: 'Clash', method: 'GET' };
   assert.equal(buildSubCacheKey(base), buildSubCacheKey({ ...base }));
   assert.notEqual(buildSubCacheKey(base), buildSubCacheKey({ ...base, target: 'singbox' }));
-  assert.notEqual(buildSubCacheKey(base), buildSubCacheKey({ ...base, agent: 'sing-box' }));
+  assert.equal(buildSubCacheKey(base), buildSubCacheKey({ ...base, agent: 'sing-box' }), 'UA 已折算进 target，不应再拆缓存键');
   assert.notEqual(buildSubCacheKey(base), buildSubCacheKey({ ...base, method: 'HEAD' }));
   assert.notEqual(buildSubCacheKey(base), buildSubCacheKey({ ...base, host: 'https://other.example' }));
   assert.notEqual(buildSubCacheKey(base), buildSubCacheKey({ ...base, uuid: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' }));
@@ -46,6 +46,52 @@ test('TTL 过期与按 Worker 失效', () => {
   assert.equal(cache.get(k2), 'two', '其它 Worker 不受影响');
   now += 60001;
   assert.equal(cache.get(k2), null, 'TTL 到期应视为未命中');
+});
+
+
+test('getOrGenerate：并发未命中共享同一次生成，完成后入缓存', async () => {
+  const cache = createSubCache({ ttlMs: 60000, now: () => 1000 });
+  let calls = 0;
+  const generate = async () => {
+    calls++;
+    await new Promise(resolve => setTimeout(resolve, 20));
+    return { body: 'generated-' + calls };
+  };
+  const [a, b, c] = await Promise.all([
+    cache.getOrGenerate('k', generate),
+    cache.getOrGenerate('k', generate),
+    cache.getOrGenerate('k', generate)
+  ]);
+  assert.equal(calls, 1, '并发未命中只生成一次');
+  assert.equal(a, b);
+  assert.equal(b, c);
+  assert.equal(await cache.getOrGenerate('k', generate), a, '完成后应命中缓存');
+  assert.equal(calls, 1);
+});
+
+test('getOrGenerate：生成失败清 pending，后续可重试；shouldCache=false 不入缓存', async () => {
+  const cache = createSubCache({ ttlMs: 60000, now: () => 1000 });
+  let calls = 0;
+  await assert.rejects(cache.getOrGenerate('bad', async () => { calls++; throw new Error('boom'); }), /boom/);
+  assert.equal(cache.pendingSize, 0, '失败后 pending 应清除');
+  assert.equal(await cache.getOrGenerate('bad', async () => { calls++; return 'ok'; }), 'ok');
+  assert.equal(calls, 2);
+  let uncachedCalls = 0;
+  const options = { shouldCache: () => false };
+  assert.equal(await cache.getOrGenerate('uncached', async () => ++uncachedCalls, options), 1);
+  assert.equal(await cache.getOrGenerate('uncached', async () => ++uncachedCalls, options), 2);
+});
+
+test('getOrGenerate：生成期间按 Worker 失效，旧结果不入缓存', async () => {
+  const cache = createSubCache({ ttlMs: 60000, now: () => 1000 });
+  const key = buildSubCacheKey({ host: 'https://w.example', uuid: UUID, target: 'clash', method: 'GET' });
+  let release;
+  const pending = cache.getOrGenerate(key, () => new Promise(resolve => { release = () => resolve('old'); }));
+  await Promise.resolve();
+  cache.invalidateWorker('https://w.example', UUID);
+  release();
+  assert.equal(await pending, 'old', '已等待调用方仍拿到本次结果');
+  assert.equal(cache.get(key), null, '失效后旧生成结果不得入缓存');
 });
 
 async function fixture(run) {
