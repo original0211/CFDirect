@@ -52,10 +52,12 @@ const goodFetch = () => fakeFetch({
 });
 const downFetch = async () => { throw new Error('all down'); };
 
-test('sanitizeCountryRegions：清洗、去重保序、非法回落默认', () => {
+test('sanitizeCountryRegions：清洗、去重保序、未设置回落默认、显式全非法为空', () => {
   assert.deepEqual(sanitizeCountryRegions('jp, hk,XX,JP'), ['JP', 'HK']);
   assert.deepEqual(sanitizeCountryRegions(''), ['HK', 'JP', 'KR', 'SG', 'TW', 'US', 'CA', 'DE', 'FR', 'GB', 'NL', 'SE', 'ES', 'IT', 'PL', 'CH', 'FI', 'CZ', 'AT', 'DK', 'IE', 'NO', 'BE', 'PT', 'AU']);
-  assert.deepEqual(sanitizeCountryRegions('XX,YY'), ['HK', 'JP', 'KR', 'SG', 'TW', 'US', 'CA', 'DE', 'FR', 'GB', 'NL', 'SE', 'ES', 'IT', 'PL', 'CH', 'FI', 'CZ', 'AT', 'DK', 'IE', 'NO', 'BE', 'PT', 'AU']);
+  assert.deepEqual(sanitizeCountryRegions('XX,YY'), [], '显式设置但全部非法不得扩成默认全量');
+  assert.deepEqual(sanitizeCountryRegions([]), [], '显式空数组保持为空');
+  assert.deepEqual(sanitizeCountryRegions(['HK', 'JP']), ['HK', 'JP'], '数组形态的现行配置保持不变');
   assert.deepEqual(sanitizeCountryRegions(undefined), ['HK', 'JP', 'KR', 'SG', 'TW', 'US', 'CA', 'DE', 'FR', 'GB', 'NL', 'SE', 'ES', 'IT', 'PL', 'CH', 'FI', 'CZ', 'AT', 'DK', 'IE', 'NO', 'BE', 'PT', 'AU']);
   assert.deepEqual(sanitizeCountryRegions('de'), ['DE']);
 });
@@ -126,6 +128,107 @@ test('resolveCountryYx：构建失败时回退上次成功池（lastGood）', as
   assert.equal(first, '104.16.14.1:443#🇸🇬 新加坡-01');
   const second = await resolveCountryYx(config, { fetchImpl: downFetch, noCache: true });
   assert.equal(second, first);
+});
+
+
+test('buildCountryPool：失败负缓存 90s、配置变更与到期后重建', async () => {
+  let calls = 0;
+  const countingDown = async () => { calls++; throw new Error('down'); };
+  const configA = { countryRegions: 'HK', countryPerRegion: '1' };
+  assert.equal(await buildCountryPool(configA, { fetchImpl: countingDown, resetCache: true, now: 1000 }), null);
+  const afterFirst = calls;
+  assert.ok(afterFirst > 0);
+  assert.equal(await buildCountryPool(configA, { fetchImpl: countingDown, now: 50000 }), null);
+  assert.equal(calls, afterFirst, '90s 内同配置失败应命中负缓存、不再拉取');
+  // 配置键变化清除负缓存：切到 SG 会真实构建，切回 HK 也重新构建。
+  assert.equal(await buildCountryPool({ countryRegions: 'SG', countryPerRegion: '1' }, { fetchImpl: countingDown, now: 51000 }), null);
+  const afterConfigChange = calls;
+  assert.ok(afterConfigChange > afterFirst, '配置变更后应重新构建');
+  assert.equal(await buildCountryPool(configA, { fetchImpl: countingDown, now: 52000 }), null);
+  assert.ok(calls > afterConfigChange, '切回旧配置也应因配置变更清除负缓存');
+  const beforeExpiry = calls;
+  assert.equal(await buildCountryPool(configA, { fetchImpl: countingDown, now: 141999 }), null);
+  assert.equal(calls, beforeExpiry, '负缓存未到期仍不拉取');
+  assert.equal(await buildCountryPool(configA, { fetchImpl: countingDown, now: 142000 }), null);
+  assert.ok(calls > beforeExpiry, '负缓存满 90s 后应重建');
+});
+
+test('buildCountryPool：同配置并发构建单飞共享', async () => {
+  let calls = 0;
+  const slowFetch = async url => {
+    calls++;
+    await new Promise(resolve => setTimeout(resolve, 20));
+    return { ok: true, status: 200, text: async () => '104.16.11.1' };
+  };
+  const config = { countryRegions: 'HK', countryPerRegion: '1' };
+  const [a, b, c] = await Promise.all([
+    buildCountryPool(config, { fetchImpl: slowFetch, resetCache: true, noCache: true }),
+    buildCountryPool(config, { fetchImpl: slowFetch, noCache: true }),
+    buildCountryPool(config, { fetchImpl: slowFetch, noCache: true })
+  ]);
+  assert.equal(a, '104.16.11.1:443#🇭🇰 香港-01');
+  assert.equal(b, a);
+  assert.equal(c, a);
+  assert.equal(calls, 1, '并发同键构建只应拉取一次');
+});
+
+test('buildCountryPool：bestcf 已填满时不拉 wetest，短缺时才补量', async () => {
+  const urls = [];
+  const routes = fakeFetch({ 'random-region/HK': '104.16.11.1\n104.16.11.2', 'wetest.vip': WETEST_PAGE });
+  const counting = async url => { urls.push(String(url)); return routes(url); };
+  const full = await buildCountryPool(
+    { countryRegions: 'HK', countryPerRegion: '2' },
+    { fetchImpl: counting, resetCache: true, noCache: true }
+  );
+  assert.equal(full.split('\n').length, 2);
+  assert.ok(!urls.some(url => url.includes('wetest.vip')), 'bestcf 填满时不应拉 wetest');
+  urls.length = 0;
+  const short = await buildCountryPool(
+    { countryRegions: 'HK', countryPerRegion: '3' },
+    { fetchImpl: counting, noCache: true }
+  );
+  assert.ok(short);
+  assert.ok(urls.some(url => url.includes('wetest.vip')), 'bestcf 短缺时应拉 wetest 补量');
+});
+
+test('buildCountryPool：空池结构化 warn 只含计数', async () => {
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (...args) => warnings.push(args);
+  try {
+    assert.equal(await buildCountryPool(
+      { countryRegions: 'HK,JP', countryPerRegion: '2' },
+      { fetchImpl: downFetch, resetCache: true, noCache: true }
+    ), null);
+  } finally {
+    console.warn = originalWarn;
+  }
+  const empty = warnings.find(args => String(args[0]).includes('country pool empty'));
+  assert.ok(empty, '空池应有结构化 warn');
+  assert.deepEqual(Object.keys(empty[1]).sort(), ['classicRegions', 'emptyRegions', 'failedRegions', 'producedNodes', 'requestedRegions', 'rgRegions']);
+  assert.equal(empty[1].requestedRegions, 2);
+  assert.equal(empty[1].producedNodes, 0);
+  assert.ok(!JSON.stringify(warnings).includes('104.'), 'warn 不得包含节点地址');
+});
+
+test('resolveCountryYx：lastGood 超过 1h 不再回退', async () => {
+  const config = { countryNodes: 'yes', countryRegions: 'SG', countryPerRegion: '8' };
+  const first = await resolveCountryYx(config, { fetchImpl: goodFetch(), noCache: true, resetCache: true, now: 100000 });
+  assert.equal(first, '104.16.14.1:443#🇸🇬 新加坡-01');
+  const withinHour = await resolveCountryYx(config, { fetchImpl: downFetch, noCache: true, now: 100000 + 1800000 });
+  assert.equal(withinHour, first, '1h 内构建失败应回退 lastGood');
+  const afterHour = await resolveCountryYx(config, { fetchImpl: downFetch, noCache: true, now: 100000 + 3600001 });
+  assert.equal(afterHour, null, 'lastGood 超过 1h 不得回退');
+});
+
+test('resolveCountryYx：显式全非法地区为空池并走基线，不拉取', async () => {
+  let calls = 0;
+  const counting = async () => { calls++; throw new Error('down'); };
+  assert.equal(await resolveCountryYx(
+    { countryNodes: 'yes', countryRegions: 'XX,YY', countryPerRegion: '2' },
+    { fetchImpl: counting, resetCache: true, noCache: true }
+  ), null);
+  assert.equal(calls, 0, '显式全非法地区不应扩成默认全量拉取');
 });
 
 test('引擎默认值与国家字段清洗（整理有效配置口径）', () => {
