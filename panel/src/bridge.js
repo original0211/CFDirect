@@ -89,6 +89,12 @@ const BT = {
     dashWindow: '统计窗口',
     dashWindowSince: '自',
     dashWindowNote: '当前内核实例窗口，非全量统计',
+    dashSmallSample: '当前实例窗口样本较少（连接总数 < 100），百分比仅供参考',
+    dashUrGermany: '德国住宅 UR',
+    dashUrCanada: '加拿大住宅 UR',
+    dashUrUp: '通',
+    dashUrDown: '断',
+    dashUrChecked: '检查于 ',
     dashRefresh: '刷新',
     statsUnavailable: '内核统计暂不可用'
   },
@@ -151,6 +157,12 @@ const BT = {
     dashWindow: 'Stats window',
     dashWindowSince: 'Since',
     dashWindowNote: 'Current core isolate window only, not global totals',
+    dashSmallSample: 'Small sample in the current isolate window (< 100 connections); percentages are indicative only',
+    dashUrGermany: 'Germany residential UR',
+    dashUrCanada: 'Canada residential UR',
+    dashUrUp: 'up',
+    dashUrDown: 'down',
+    dashUrChecked: 'checked ',
     dashRefresh: 'Refresh',
     statsUnavailable: 'Core statistics are not available yet'
   }
@@ -456,6 +468,7 @@ document.addEventListener('DOMContentLoaded', () => {
     health.append(statRow(BT.dashConnDirect, String(direct)));
     health.append(statRow(BT.dashConnFallback, String(fallback)));
     health.append(statRow(BT.dashConnFailed, String(failed)));
+    if (total < 100) health.append(el('p', 'cd-dash-note', BT.dashSmallSample));
     grid.append(health);
 
     const poolRaw = pick(stats, 'proxyip', 'proxyIP', 'pool', 'proxyipPool') || {};
@@ -521,7 +534,34 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     body.append(reasonBlock);
   }
+  const urLine = el('p', 'cd-dash-note cd-ur-status');
+  urLine.hidden = true;
+  body.after(urLine);
+  async function loadUrStatus() {
+    try {
+      const response = await fetch('/api/ur-status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ host: window.CFNEW.host, uuid: window.CFNEW.uuid })
+      });
+      if (!response.ok) return;
+      const status = await response.json();
+      if (!status || status.enabled !== true || !status.de || !status.ca) {
+        urLine.hidden = true;
+        return;
+      }
+      const checked = status.checkedAt ? new Date(status.checkedAt) : null;
+      const checkedText = checked && Number.isFinite(checked.getTime()) ? checked.toLocaleTimeString() : '—';
+      urLine.textContent = BT.dashUrGermany + '：' + (status.de.up ? BT.dashUrUp : BT.dashUrDown)
+        + ' · ' + BT.dashUrCanada + '：' + (status.ca.up ? BT.dashUrUp : BT.dashUrDown)
+        + ' · ' + BT.dashUrChecked + checkedText;
+      urLine.hidden = false;
+    } catch {
+      // UR 状态是附加信息，失败时保持隐藏，绝不影响仪表盘主体。
+    }
+  }
   async function load() {
+    loadUrStatus();
     let stats = null;
     try {
       const response = await fetch('/api/core-stats', {
