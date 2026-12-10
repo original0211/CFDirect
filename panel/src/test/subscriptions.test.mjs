@@ -29,6 +29,7 @@ test('sing-box节点保留真实传输，分组引用完整且支持自动选择
   }
   const auto = data.outbounds.find(outbound => outbound.type === 'urltest');
   assert.ok(auto);
+  assert.equal(auto.interval, '30m', 'sing-box 自动选择探测间隔应为 30m');
   assert.deepEqual(auto.outbounds, nodes.map(node => node.tag));
   for (const outbound of data.outbounds) for (const tag of outbound.outbounds || []) assert.ok(tags.includes(tag), '不能引用不存在的出站');
   for (const rule of data.route.rules) if (rule.outbound) assert.ok(tags.includes(rule.outbound));
@@ -36,6 +37,9 @@ test('sing-box节点保留真实传输，分组引用完整且支持自动选择
 test('Clash自动选择回到主选择组，手动节点继续保留', async () => {
   const yaml = await subscription('clash');
   assert.ok(/name: "♻️ 自动选择"\n\s+type: url-test/.test(yaml), '缺少url-test自动组');
+  const auto = yaml.match(/name: "♻️ 自动选择"([\s\S]*?)(?=\n  - name:)/)?.[1] || '';
+  assert.ok(auto.includes('interval: 1800'), 'Clash 自动选择探测间隔应为 1800');
+  assert.ok(auto.includes('lazy: true'), 'Clash 自动选择 lazy 应保留');
   const main = yaml.match(/name: "🚀 节点选择"([\s\S]*?)(?=  - name:)/)?.[1];
   assert.ok(main?.includes('"♻️ 自动选择"'));
   assert.match(main, /CF|验证节点/);
@@ -58,17 +62,45 @@ test('节点名与分组撞名时保持唯一，IPv6和明文木马保留正确�
   assert.ok(data.dns.rules.some(rule => rule.domain?.includes('worker.example') && rule.server === 'local'));
 });
 
-test('空节点配置仍可启动，DNS地址错误有明确反馈', async () => {
+test('空节点配置仍可启动，坏自定义 DNS fail-open 回落默认 DoH', async () => {
   const { buildSingboxConfig } = await import('../singbox.mjs');
   const empty = buildSingboxConfig([]);
   assert.equal(empty.outbounds.find(node => node.tag === 'select').default, 'direct');
   assert.ok(empty.outbounds.every(node => node.type !== 'urltest'));
-  assert.throws(() => buildSingboxConfig([], { dns: 'ftp://example.com' }), /DNS地址格式无效/);
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (...args) => warnings.push(args.join(' '));
+  try {
+    for (const dns of ['ftp://example.com', 'quic://example.com', 'https://user:pass@resolver.example/dns-query']) {
+      const fallback = buildSingboxConfig([], { dns }).dns.servers[1];
+      assert.equal(fallback.type, 'https', dns);
+      assert.equal(fallback.server, '223.5.5.5', dns);
+      assert.equal(fallback.path, '/dns-query', dns);
+    }
+  } finally {
+    console.warn = originalWarn;
+  }
+  assert.equal(warnings.length, 3, '每次 DNS 回落都应 warn');
   assert.equal(buildSingboxConfig([], { dns: '8.8.8.8' }).dns.servers[1].type, 'tcp');
   assert.equal(buildSingboxConfig([], { dns: 'h3://223.5.5.5/dns-query' }).dns.servers[1].type, 'https');
   assert.equal(buildSingboxConfig([], { dns: '2001:4860:4860::8888' }).dns.servers[1].server, '2001:4860:4860::8888');
   assert.equal(buildSingboxConfig([], { dns: 'https://resolver.example/dns-query?mode=normal' }).dns.servers[1].path, '/dns-query?mode=normal');
-  assert.throws(() => buildSingboxConfig([], { dns: 'quic://example.com' }), /不能转发QUIC DNS/);
+});
+
+test('sing-box 字段守卫：alpn 字符串不拆字、security 优先于 tls、IP 无 SNI 时省略 server_name', async () => {
+  const { buildSingboxConfig } = await import('../singbox.mjs');
+  const data = buildSingboxConfig([
+    { proto: 'vless', name: 'alpn-string', server: '104.16.1.1', port: 443, uuid, tls: true, security: 'tls', network: 'ws', host: 'worker.example', sni: 'worker.example', path: '/', alpn: 'h2' },
+    { proto: 'vless', name: 'security-none', server: '104.16.1.2', port: 443, uuid, tls: true, security: 'none', network: 'ws', host: 'worker.example', path: '/' },
+    { proto: 'vless', name: 'security-tls', server: '104.16.1.3', port: 443, uuid, tls: false, security: 'tls', network: 'ws', host: 'worker.example', sni: 'worker.example', path: '/' },
+    { proto: 'trojan', name: 'ip-no-sni', server: '104.16.1.4', port: 443, password: uuid, tls: true, network: 'ws', path: '/' }
+  ]);
+  const byTag = Object.fromEntries(data.outbounds.map(outbound => [outbound.tag, outbound]));
+  assert.deepEqual(byTag['alpn-string'].tls.alpn, ['h2'], 'alpn 字符串应整体包成单元素数组');
+  assert.equal(Object.hasOwn(byTag['security-none'], 'tls'), false, 'security=none 应压过 tls=true');
+  assert.equal(byTag['security-tls'].tls.enabled, true, 'security=tls 应压过 tls=false');
+  assert.equal(byTag['ip-no-sni'].tls.enabled, true, 'IP 节点本身保留');
+  assert.equal(Object.hasOwn(byTag['ip-no-sni'].tls, 'server_name'), false, 'IP 不得作为 server_name 下发');
 });
 
 test('其它客户端生成结果保持原样', async () => {
