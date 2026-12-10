@@ -75,13 +75,19 @@ export function sanitizeCountryEntryDomain(value) {
   return ENTRY_DOMAIN_RE.test(domain) ? domain : DEFAULT_COUNTRY_ENTRY_DOMAIN;
 }
 
-// 地区清洗：大写、只留数据源覆盖的代码、去重保序；清洗后为空回落默认 7 区。
+// 地区清洗：大写、只留数据源覆盖的 25 个代码、去重保序。未设置
+// （null/undefined/空字符串）回落默认 25 区；显式设置但全部非法则返回空数组，
+// 让调用方走基线流程，而不是悄悄扩成全量地区。显式空数组同理。
 export function sanitizeCountryRegions(value) {
+  if (value === null || value === undefined) return [...DEFAULT_COUNTRY_REGIONS];
+  if (Array.isArray(value) && value.length === 0) return [];
+  const raw = Array.isArray(value) ? value.join(',') : String(value);
+  if (!raw.trim()) return [...DEFAULT_COUNTRY_REGIONS];
   const out = [];
-  for (const piece of String(value ?? '').toUpperCase().split(/[^A-Z]+/)) {
+  for (const piece of raw.toUpperCase().split(/[^A-Z]+/)) {
     if (piece && Object.hasOwn(COUNTRY_REGIONS, piece) && !out.includes(piece)) out.push(piece);
   }
-  return out.length ? out : [...DEFAULT_COUNTRY_REGIONS];
+  return out;
 }
 
 // 每区数量清洗：非数字回落默认 8，数字钳制 1–20。
@@ -97,8 +103,25 @@ export function countryNodeName(region, index) {
   return meta.flag + ' ' + meta.name + '-' + String(index + 1).padStart(2, '0');
 }
 
+const COUNTRY_CACHE_TTL_MS = 600000;
+const COUNTRY_NEGATIVE_CACHE_TTL_MS = 90000;
+const COUNTRY_LAST_GOOD_TTL_MS = 3600000;
+
 let countryCache = { key: '', at: 0, value: null };
+let countryNegativeCache = { key: '', at: 0 };
 let lastGoodCountry = null;
+let lastCountryCacheKey = '';
+let countryCacheGeneration = 0;
+const pendingCountryBuilds = new Map();
+
+function resetCountryCaches() {
+  countryCache = { key: '', at: 0, value: null };
+  countryNegativeCache = { key: '', at: 0 };
+  lastGoodCountry = null;
+  lastCountryCacheKey = '';
+  countryCacheGeneration++;
+  pendingCountryBuilds.clear();
+}
 
 // 缓存键（buildCountryPool 与 resolveCountryYx 的 lastGood 回退共用，保证同口径）：
 // 带模式标签，避免池模式与 via-proxy 模式同地区配置下互相串味。
@@ -108,16 +131,21 @@ function countryCacheKey(config = {}) {
   return JSON.stringify(['pool', regions, clampCountryPerRegion(config.countryPerRegion)]);
 }
 
-// 国家池构建：返回 yx 格式文本（每行 ip:port#名），无可用节点时返回 null。
+// 国家池实际构建：返回 yx 格式文本（每行 ip:port#名），无可用节点时返回 null。
 // deps 与 optimizer 同口径：{ fetchImpl, now, noCache, resetCache }，fetchImpl 缺省走受防护拉取。
-export async function buildCountryPool(config = {}, deps = {}) {
+async function buildCountryPoolInner(config, deps, cacheKey, generation) {
   const fetchImpl = deps.fetchImpl || null;
   const now = deps.now || Date.now();
   const regions = sanitizeCountryRegions(config.countryRegions);
   const per = clampCountryPerRegion(config.countryPerRegion);
-  const cacheKey = countryCacheKey(config);
-  if (deps.resetCache) { countryCache = { key: '', at: 0, value: null }; lastGoodCountry = null; }
-  if (!deps.noCache && countryCache.value && countryCache.key === cacheKey && now - countryCache.at < 600000) return countryCache.value;
+  if (!regions.length) {
+    console.warn('[cfdirect] country pool empty', {
+      requestedRegions: 0, classicRegions: 0, rgRegions: 0,
+      failedRegions: 0, emptyRegions: 0, producedNodes: 0
+    });
+    return null;
+  }
+
   // 跨 isolate 池缓存（SESSION_KV）：冷 isolate 构建国家池要拉十几二十个远程
   // 列表，与方案 A 的域名 DoH 解析叠加会撞免费版 50 子请求上限（2026-10-27
   // target=vg 冷构建 503 实测）。池文本整体存一份 KV，命中即零拉取返回。
@@ -128,9 +156,18 @@ export async function buildCountryPool(config = {}, deps = {}) {
       const raw = await kv.get(kvKey);
       if (raw) {
         const hit = JSON.parse(raw);
-        if (hit && typeof hit.value === 'string' && hit.value && now - (hit.at || 0) < 600000) {
-          countryCache = { key: cacheKey, at: now, value: hit.value };
-          return hit.value;
+        if (hit && typeof hit.value === 'string' && hit.value) {
+          const hitAt = Number(hit.at) || 0;
+          if (generation === countryCacheGeneration && now - hitAt < COUNTRY_LAST_GOOD_TTL_MS) {
+            lastGoodCountry = { key: cacheKey, value: hit.value, at: hitAt };
+          }
+          if (now - hitAt < COUNTRY_CACHE_TTL_MS) {
+            if (generation === countryCacheGeneration) {
+              countryCache = { key: cacheKey, at: now, value: hit.value };
+              countryNegativeCache = { key: '', at: 0 };
+            }
+            return hit.value;
+          }
         }
       }
     } catch { /* KV 读失败按未命中继续构建 */ }
@@ -149,6 +186,7 @@ export async function buildCountryPool(config = {}, deps = {}) {
   // 经典池部分：只为 classicRegions 拉 bestcf/wetest（全部地区都是 rg 地区时
   // 一次远程拉取都不发，纯本地生成）。
   const classicByRegion = {};
+  let failedRegions = 0;
   if (classicRegions.length) {
     const sharedResolveHost = createSharedResolver();
     const fetchListText = (url, timeoutMs) => {
@@ -157,23 +195,7 @@ export async function buildCountryPool(config = {}, deps = {}) {
       return fetchText(null, url, timeoutMs);
     };
 
-    // wetest 全量池只拉一次，跨地区共享；失败静默（补量路断了还有 bestcf 主路）。
-    let wetestEntries = [];
-    try {
-      const text = await fetchListText(OPTIMIZER_SOURCES.wetest_v4.url, 6000);
-      wetestEntries = parseCandidateText(text, 443);
-    } catch { /* 补量源失败不影响主路 */ }
-    const wetestFor = region => {
-      const aliases = (REGION_ALIASES[region] || [region]).map(a => a.toUpperCase());
-      return wetestEntries.filter(entry => {
-        if (!entry.name) return false;
-        // 与优选引擎预设模式同口径：IP 条目须落在 CF 地址段内（域名条目豁免）。
-        if (isIP(String(entry.ip).replace(/^\[|\]$/g, '')) && !isCloudflareIp(entry.ip)) return false;
-        const up = entry.name.toUpperCase();
-        return aliases.some(a => up.includes(a));
-      });
-    };
-
+    const entriesByRegion = {};
     await Promise.all(classicRegions.map(async region => {
       const entries = [];
       const seen = new Set();
@@ -191,12 +213,45 @@ export async function buildCountryPool(config = {}, deps = {}) {
         try {
           const text = await fetchListText(list.url, 8000);
           for (const entry of parseCandidateText(text, 443)) add(entry.ip, entry.port);
-        } catch { /* 单区失败跳过该区 */ }
+        } catch {
+          failedRegions++;
+        }
       }
-      // 补量：wetest 同地区条目（按备注名别名归属）。
-      if (entries.length < per) for (const entry of wetestFor(region)) add(entry.ip, entry.port);
-      classicByRegion[region] = entries.map((entry, index) => formatEntry({ ...entry, name: countryNodeName(region, index) }));
+      entriesByRegion[region] = { entries, seen, add };
     }));
+
+    // wetest 是补量路：只有至少一个地区未被 bestcf 填满时才拉，避免每轮
+    // 无条件多花一个远程子请求；失败静默（补量路断了还有 bestcf 主路）。
+    if (classicRegions.some(region => entriesByRegion[region].entries.length < per)) {
+      let wetestEntries = [];
+      try {
+        const text = await fetchListText(OPTIMIZER_SOURCES.wetest_v4.url, 6000);
+        wetestEntries = parseCandidateText(text, 443);
+      } catch {
+        failedRegions++;
+      }
+      const wetestFor = region => {
+        const aliases = (REGION_ALIASES[region] || [region]).map(a => a.toUpperCase());
+        return wetestEntries.filter(entry => {
+          if (!entry.name) return false;
+          // 与优选引擎预设模式同口径：IP 条目须落在 CF 地址段内（域名条目豁免）。
+          if (isIP(String(entry.ip).replace(/^\[|\]$/g, '')) && !isCloudflareIp(entry.ip)) return false;
+          const up = entry.name.toUpperCase();
+          return aliases.some(a => up.includes(a));
+        });
+      };
+      for (const region of classicRegions) {
+        const bucket = entriesByRegion[region];
+        if (bucket.entries.length < per) {
+          for (const entry of wetestFor(region)) bucket.add(entry.ip, entry.port);
+        }
+      }
+    }
+
+    for (const region of classicRegions) {
+      classicByRegion[region] = entriesByRegion[region].entries
+        .map((entry, index) => formatEntry({ ...entry, name: countryNodeName(region, index) }));
+    }
   }
 
   // 按配置地区顺序逐区拼接：rg 地区一行、经典地区 per 条，两部分交错保序。
@@ -211,15 +266,70 @@ export async function buildCountryPool(config = {}, deps = {}) {
     }
   }
   const value = merged.length ? merged.join('\n') : null;
-  countryCache = { key: cacheKey, at: now, value };
-  if (value) {
-    lastGoodCountry = { key: cacheKey, value };
-    if (kv) {
-      try { await kv.put(kvKey, JSON.stringify({ at: now, value }), { expirationTtl: 1200 }); }
-      catch { /* KV 写失败不影响本次构建结果 */ }
+  const emptyRegions = classicRegions.filter(region => !classicByRegion[region]?.length).length;
+  if (!value || failedRegions > 0) {
+    console.warn(value ? '[cfdirect] country pool region failures' : '[cfdirect] country pool empty', {
+      requestedRegions: regions.length,
+      classicRegions: classicRegions.length,
+      rgRegions: rgSet.size,
+      failedRegions,
+      emptyRegions,
+      producedNodes: merged.length
+    });
+  }
+  if (generation === countryCacheGeneration) {
+    countryCache = { key: cacheKey, at: now, value };
+    if (value) {
+      countryNegativeCache = { key: '', at: 0 };
+      lastGoodCountry = { key: cacheKey, value, at: now };
     }
   }
+  if (value && kv) {
+    try { await kv.put(kvKey, JSON.stringify({ at: now, value }), { expirationTtl: 1200 }); }
+    catch { /* KV 写失败不影响本次构建结果 */ }
+  }
   return value;
+}
+
+export async function buildCountryPool(config = {}, deps = {}) {
+  if (deps.resetCache) resetCountryCaches();
+  const now = deps.now || Date.now();
+  const cacheKey = countryCacheKey(config);
+  // 配置键变化即视为配置已变更，旧失败不得继续压制新配置；resetCache 同样全清。
+  if (lastCountryCacheKey && lastCountryCacheKey !== cacheKey) {
+    countryNegativeCache = { key: '', at: 0 };
+  }
+  lastCountryCacheKey = cacheKey;
+
+  if (!deps.noCache && countryCache.value && countryCache.key === cacheKey && now - countryCache.at < COUNTRY_CACHE_TTL_MS) {
+    return countryCache.value;
+  }
+  if (!deps.noCache && countryNegativeCache.key === cacheKey && now - countryNegativeCache.at < COUNTRY_NEGATIVE_CACHE_TTL_MS) {
+    return null;
+  }
+
+  const pending = pendingCountryBuilds.get(cacheKey);
+  if (pending) return pending;
+
+  const generation = countryCacheGeneration;
+  const build = buildCountryPoolInner(config, deps, cacheKey, generation)
+    .then(value => {
+      if (!value && generation === countryCacheGeneration) {
+        countryNegativeCache = { key: cacheKey, at: deps.now || Date.now() };
+      }
+      return value;
+    })
+    .catch(error => {
+      if (generation === countryCacheGeneration) {
+        countryNegativeCache = { key: cacheKey, at: deps.now || Date.now() };
+      }
+      throw error;
+    })
+    .finally(() => {
+      if (pendingCountryBuilds.get(cacheKey) === build) pendingCountryBuilds.delete(cacheKey);
+    });
+  pendingCountryBuilds.set(cacheKey, build);
+  return build;
 }
 
 // 高层入口（server.mjs 在订阅请求时调用，优先级高于 resolveOptimizerYx）：
@@ -233,7 +343,10 @@ export async function resolveCountryYx(config = {}, deps = {}) {
     catch (error) { console.warn('[cfdirect] 国家节点池构建异常，回退原优选流程:', error.message); }
     if (built) return built;
     const key = countryCacheKey(config);
-    if (lastGoodCountry && lastGoodCountry.key === key) return lastGoodCountry.value;
+    const now = deps.now || Date.now();
+    if (lastGoodCountry && lastGoodCountry.key === key && now - lastGoodCountry.at < COUNTRY_LAST_GOOD_TTL_MS) {
+      return lastGoodCountry.value;
+    }
     return null;
   } catch (error) {
     console.warn('[cfdirect] 国家节点解析异常，回退原优选流程:', error.message);
