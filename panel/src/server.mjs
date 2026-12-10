@@ -15,6 +15,7 @@ import { createHash } from 'node:crypto';
 import { buildSubCacheKey, createSubCache } from './subcache.mjs';
 import { fetchPreferredListFetch, probePreferredFetch, requestWorkerApiFetch } from './outbound-fetch.mjs';
 import { coreServiceFetcher, outboundMode } from './runtime.mjs';
+import { checkUrStatus } from './ur-status.mjs';
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const privateTesting = process.env.CFNEW_ALLOW_PRIVATE === 'yes';
@@ -368,6 +369,24 @@ export async function handlePanel(request) {
       return Response.json({ ok: false, unavailable: true });
     }
   }
+  if (url.pathname === '/api/ur-status') {
+    // CFDirect：仪表盘 UR 隧道状态。鉴权与 core-stats 同口径（先加载配置），
+    // 检查本身短超时 + 60s 缓存且 fail-soft；未开启 UR 时明确返回 enabled:false，
+    // 前端据此整行不显示。测试可经 globalThis.__CFDIRECT_UR_STATUS_DEPS__ 注入假 fetch。
+    if (request.method !== 'POST') return Response.json({ ok: false, unavailable: true, message: pickLang(lang, '只支持 POST', 'POST only') }, { status: 405 });
+    try {
+      const data = await request.json();
+      const workerBase = selectWorker(data.host);
+      const config = await loadWorkerConfig(workerBase, data.uuid, lang);
+      const deps = (globalThis.__CFDIRECT_UR_STATUS_DEPS__ && typeof globalThis.__CFDIRECT_UR_STATUS_DEPS__ === 'object')
+        ? globalThis.__CFDIRECT_UR_STATUS_DEPS__
+        : {};
+      const status = await checkUrStatus(config, deps);
+      return Response.json(status || { enabled: false });
+    } catch {
+      return Response.json({ ok: false, unavailable: true });
+    }
+  }
   if (['/api/preferred/probe', '/api/preferred/list'].includes(url.pathname)) {
     if (request.method !== 'POST') return Response.json({ message: pickLang(lang, '只支持 POST', 'POST only') }, { status: 405 });
     try {
@@ -409,56 +428,59 @@ export async function handlePanel(request) {
     const config = await loadWorkerConfig(workerBase, access, lang);
     const uuid = config.uuid;
     const target = url.searchParams.get('target') || targetForAgent(request.headers.get('User-Agent'));
-    // CFusion P3-3：订阅缓存按归一化键命中时直接返回（随机查询参数不击穿）。
-    let subCacheKey = null;
     if (subscription) {
-      subCacheKey = buildSubCacheKey({ host: workerBase, uuid, target, agent: request.headers.get('User-Agent') || '', method: request.method });
-      const hit = subCache.get(subCacheKey);
-      if (hit) return new Response(hit.body, { status: hit.status, headers: hit.headers });
-    }
-    // CFusion P1：optimizerAuto 开启时，订阅生成改用优选引擎的池（替换 yx 输入）；
-    // resolveOptimizerYx 全程 fail-open，返回 null 时保持原配置与原流程。页面渲染仍用原配置。
-    // CFDirect 国家节点：countryNodes 开启时优先级高于 optimizer——国家池非 null 时
-    // 以国家池为主、手填 yx 追加在后；国家池为 null（未开启/拉取全失败）时完全走原
-    // optimizer 流程。测试可经 globalThis.__CFDIRECT_COUNTRY_DEPS__ 注入假拉取
-    // （与 runtime.mjs 的 __CFUSION_OUTBOUND__ 注入先例同口径），生产恒为空对象。
-    let effectiveConfig = config;
-    if (subscription) {
-      const countryDeps = (globalThis.__CFDIRECT_COUNTRY_DEPS__ && typeof globalThis.__CFDIRECT_COUNTRY_DEPS__ === 'object') ? globalThis.__CFDIRECT_COUNTRY_DEPS__ : {};
-      const countryYx = await resolveCountryYx(config, { ...countryDeps, kv: globalThis.__CFUSION_SESSION_KV__ || null }).catch(() => null);
-      if (countryYx) {
-        const manualYx = String(config.yx || '').trim();
-        effectiveConfig = { ...config, yx: manualYx ? countryYx + '\n' + manualYx : countryYx };
-      } else {
-        const optimizerYx = await resolveOptimizerYx(config).catch(() => null);
-        if (optimizerYx) effectiveConfig = { ...config, yx: optimizerYx };
-      }
-    }
-    const engine = createSubscriptionEngine(effectiveConfig, uuid);
-    // 节点生成用 Worker 主机，不能误用面板主机作为 SNI/Host。
-    const workerUrl = new URL(workerBase + '/' + uuid + '/sub');
-    workerUrl.searchParams.set('target', target);
-    if (subscription) {
-      let response = await engine.subscribe(new Request(workerUrl, { headers: request.headers }));
-      // CFusion P2：subMode=warp/masque 且凭据齐备时，把模式节点并入订阅（按 target 家族分发）。
-      // worker 模式或凭据缺失（fail-closed）时响应逐字节不变。
-      if (response.ok && normalizeSubMode(effectiveConfig) !== 'worker') {
-        const modeNodes = buildModeNodes(effectiveConfig);
-        if (modeNodes.length) {
-          const merged = mergeModeSubscription(await response.clone().text(), target, modeNodes);
-          if (merged !== null) response = new Response(merged, { status: response.status, headers: response.headers });
+      // UA 的唯一作用已折算进 target，缓存键不再带原始 UA；并发未命中经
+      // getOrGenerate 共享同一次生成，避免多客户端同时刷新重复冷构建。
+      const subCacheKey = buildSubCacheKey({ host: workerBase, uuid, target, method: request.method });
+      const entry = await subCache.getOrGenerate(subCacheKey, async () => {
+        // CFusion P1：optimizerAuto 开启时，订阅生成改用优选引擎的池（替换 yx 输入）；
+        // resolveOptimizerYx 全程 fail-open，返回 null 时保持原配置与原流程。页面渲染仍用原配置。
+        // CFDirect 国家节点：countryNodes 开启时优先级高于 optimizer——国家池非 null 时
+        // 以国家池为主、手填 yx 追加在后；国家池为 null（未开启/拉取全失败）时完全走原
+        // optimizer 流程。测试可经 globalThis.__CFDIRECT_COUNTRY_DEPS__ 注入假拉取
+        // （与 runtime.mjs 的 __CFUSION_OUTBOUND__ 注入先例同口径），生产恒为空对象。
+        let effectiveConfig = config;
+        const countryDeps = (globalThis.__CFDIRECT_COUNTRY_DEPS__ && typeof globalThis.__CFDIRECT_COUNTRY_DEPS__ === 'object') ? globalThis.__CFDIRECT_COUNTRY_DEPS__ : {};
+        const countryYx = await resolveCountryYx(config, { ...countryDeps, kv: globalThis.__CFUSION_SESSION_KV__ || null }).catch(() => null);
+        if (countryYx) {
+          const manualYx = String(config.yx || '').trim();
+          effectiveConfig = { ...config, yx: manualYx ? countryYx + '\n' + manualYx : countryYx };
+        } else {
+          const optimizerYx = await resolveOptimizerYx(config).catch(() => null);
+          if (optimizerYx) effectiveConfig = { ...config, yx: optimizerYx };
         }
-      }
-      if (response.ok && subCacheKey) {
-        const headers = {};
-        for (const name of ['content-type', 'content-disposition']) {
-          const headerValue = response.headers.get(name);
-          if (headerValue) headers[name] = headerValue;
+        const subscriptionEngine = createSubscriptionEngine(effectiveConfig, uuid);
+        // 节点生成用 Worker 主机，不能误用面板主机作为 SNI/Host。
+        const workerUrl = new URL(workerBase + '/' + uuid + '/sub');
+        workerUrl.searchParams.set('target', target);
+        let response = await subscriptionEngine.subscribe(new Request(workerUrl, { headers: request.headers }));
+        // CFusion P2：subMode=warp/masque 且凭据齐备时，把模式节点并入订阅（按 target 家族分发）。
+        // worker 模式或凭据缺失（fail-closed）时响应逐字节不变。
+        if (response.ok && normalizeSubMode(effectiveConfig) !== 'worker') {
+          const modeNodes = buildModeNodes(effectiveConfig);
+          if (modeNodes.length) {
+            const merged = mergeModeSubscription(await response.clone().text(), target, modeNodes);
+            if (merged !== null) response = new Response(merged, { status: response.status, headers: response.headers });
+          }
         }
-        subCache.set(subCacheKey, { status: response.status, headers, body: await response.clone().text() });
-      }
-      return response;
+        return {
+          status: response.status,
+          headers: Object.fromEntries(response.headers.entries()),
+          body: await response.text()
+        };
+      }, {
+        shouldCache: generated => generated.status >= 200 && generated.status < 300,
+        toCacheValue: generated => {
+          const headers = {};
+          for (const name of ['content-type', 'content-disposition']) {
+            if (generated.headers[name]) headers[name] = generated.headers[name];
+          }
+          return { status: generated.status, headers, body: generated.body };
+        }
+      });
+      return new Response(entry.body, { status: entry.status, headers: entry.headers });
     }
+    const engine = createSubscriptionEngine(config, uuid);
     const rendered = await engine.render(new Request(workerBase + '/' + uuid, { headers: request.headers }));
     const subParams = new URLSearchParams({ host: workerBase, uuid });
     const context = { host: workerBase, uuid, apiBase: boundWorker ? '/' + uuid : '/worker-api/' + Buffer.from(workerBase).toString('base64url') + '/' + uuid, subPath: boundWorker ? '/' + uuid + '/sub' : '/sub?' + subParams, ...(boundWorker ? { panelPath: '/' + uuid } : {}), config, release: coreRelease(config) };
