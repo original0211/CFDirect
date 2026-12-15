@@ -90,7 +90,7 @@ let UR托管代理端口 = 7143;
 // 国家时须同步改此名与单测。
 function 托管代理节点名() {
   if (!UR托管代理已开启 || !UR托管代理主机) return null;
-  return '🇨🇦 加拿大代理-UR';
+  return '🇰🇷 韩国代理-UR';
 }
 function 托管代理节点对象() {
   if (!UR托管代理已开启 || !UR托管代理主机) return null;
