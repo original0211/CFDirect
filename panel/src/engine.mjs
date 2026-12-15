@@ -74,28 +74,34 @@ let UR加拿大主机 = '';
 
 let UR美国栈主机 = '';
 
-let UR美国代理已开启 = false;
+let UR托管代理已开启 = false;
 
-let UR美国代理主机 = '';
+let UR托管代理主机 = '';
 
-let UR美国代理端口 = 7143;
+let UR托管代理端口 = 7143;
 
-const UR美国代理节点名 = '🇺🇸 美国代理-UR';
-
-// CFDirect UR 美国托管代理节点：URnetwork 官方免费 HTTPS 托管代理（token 在
+// CFDirect UR 托管代理节点：URnetwork 官方免费 HTTPS 托管代理（token 在
 // 主机名首标签、无账密），与德/加 vless 隧道节点不同协议——clash 里是
-// type:http + tls、sing-box 里是 type:http 出站。主机/端口只从配置读，代码
-// 不内置真实值；未开启或主机为空时返回 null，各生成器输出与此前逐字一致。
-function 美国代理节点对象() {
-  if (!UR美国代理已开启 || !UR美国代理主机) return null;
+// type:http + tls、sing-box 里是 type:http 出站。主机/端口只从配置读（配置
+// 键沿用历史名 urUsProxy*，内核字段表已定、不改名），代码不内置真实值；
+// 未开启或主机为空时返回 null，各生成器输出与此前逐字一致。节点名写死
+// 出口国家：边缘主机名里的 by-<cc> 是接入点位置、与出口国家无关（2026-12-15
+// 实证：加拿大出口的代理边缘主机名是 by-us-...），不能据此生成名称；换出口
+// 国家时须同步改此名与单测。
+function 托管代理节点名() {
+  if (!UR托管代理已开启 || !UR托管代理主机) return null;
+  return '🇨🇦 加拿大代理-UR';
+}
+function 托管代理节点对象() {
+  if (!UR托管代理已开启 || !UR托管代理主机) return null;
   return {
     proto: 'http',
-    name: UR美国代理节点名,
-    server: UR美国代理主机,
-    port: UR美国代理端口,
+    name: 托管代理节点名(),
+    server: UR托管代理主机,
+    port: UR托管代理端口,
     tls: true,
-    sni: UR美国代理主机,
-    host: UR美国代理主机,
+    sni: UR托管代理主机,
+    host: UR托管代理主机,
     network: 'tcp',
     path: '',
     alpn: [],
@@ -843,10 +849,10 @@ function 构建值节点行(数量值596) {
 
 function 生成值值589(链接列表588, 本地值587 = {}) {
   const 节点列表586 = normalizeNodeNames(链接列表588.map(解析值链接).filter(数量值585 => 数量值585 && (数量值585.proto === 解码64('dmxlc3M=') || 数量值585.proto === 解码64('dHJvamFu'))));
-  // UR 美国托管代理是 http 协议节点、没有 vless/trojan 链接形态，直接以节点
-  // 对象追加在尾部（与 UR 住宅节点同位），名称固定、进 ⭐ 主力组。
-  const 美国代理节点586 = 美国代理节点对象();
-  if (美国代理节点586) 节点列表586.push(美国代理节点586);
+  // UR 托管代理是 http 协议节点、没有 vless/trojan 链接形态，直接以节点
+  // 对象追加在尾部（与 UR 住宅节点同位），进 ⭐ 主力组。
+  const 托管代理节点586 = 托管代理节点对象();
+  if (托管代理节点586) 节点列表586.push(托管代理节点586);
   const 名称列表584 = 节点列表586.map(数量值583 => 数量值583.name);
   // CFDirect 主力组（仅 clash）：首位是钉住的 saas.sin.fan 入口节点（渲染名
   // 优选域名-01、path 无 /rg- 段，与同入口的 rg 节点靠 path 区分）；其后是 rg
@@ -863,7 +869,7 @@ function 生成值值589(链接列表588, 本地值587 = {}) {
     const 命中节点 = 节点列表586.find(节点 => 识别主力地区(节点.path) === 地区);
     if (命中节点) 主力成员584.push(命中节点.name);
   }
-  for (const 住宅节点名 of ['🇩🇪 德国住宅-UR', '🇨🇦 加拿大住宅-UR', '🇺🇸 美国代理-UR', '🇺🇸 美国客户端-UR']) {
+  for (const 住宅节点名 of ['🇩🇪 德国住宅-UR', '🇨🇦 加拿大住宅-UR', 托管代理节点名(), '🇺🇸 美国客户端-UR']) {
     if (名称列表584.includes(住宅节点名)) 主力成员584.push(住宅节点名);
   }
   const 主力成员行 = 主力成员584.map(名称 => `      - ${处理本地值622(名称)}`).join('\n');
@@ -894,8 +900,8 @@ function 生成值值589(链接列表588, 本地值587 = {}) {
 
 function 生成值值数据对象(链接列表) {
   const 已解析节点 = 链接列表.map(解析值链接);
-  const 美国代理节点sb = 美国代理节点对象();
-  if (美国代理节点sb) 已解析节点.push(美国代理节点sb);
+  const 托管代理节点sb = 托管代理节点对象();
+  if (托管代理节点sb) 已解析节点.push(托管代理节点sb);
   return JSON.stringify(buildSingboxConfig(已解析节点, { dns: 自定义域名系统 }), null, 2);
 }
 
@@ -1295,9 +1301,9 @@ async function 生成家宽链式值(链接列表) {
   // 落地隧道的握手特征很明显，前置用明文会被一眼认出来，有 TLS 节点就只用 TLS 的
   const 加密前置 = 全部前置.filter(项 => 项.tls);
   const 前置节点 = 加密前置.length ? 加密前置 : 全部前置;
-  // UR 美国托管代理（http 节点对象）同主 clash 口径追加为前置节点，进 ⭐ 主力。
-  const 美国代理节点前置 = 美国代理节点对象();
-  if (美国代理节点前置) 前置节点.push(美国代理节点前置);
+  // UR 托管代理（http 节点对象）同主 clash 口径追加为前置节点，进 ⭐ 主力。
+  const 托管代理节点前置 = 托管代理节点对象();
+  if (托管代理节点前置) 前置节点.push(托管代理节点前置);
   const 前置名称 = 前置节点.map(项 => 项.name);
   // CFDirect ⭐ 主力组（vg 与主 clash 同口径）：成员只从本轮实际渲染的前置
   // 节点里收——首位优选域名-01（path 无 /rg- 段的钉住入口）、其后按
@@ -1312,7 +1318,7 @@ async function 生成家宽链式值(链接列表) {
     const 命中节点 = 前置节点.find(项 => 识别主力地区(项.path) === 地区);
     if (命中节点) 主力成员.push(命中节点.name);
   }
-  for (const 住宅节点名 of ['🇩🇪 德国住宅-UR', '🇨🇦 加拿大住宅-UR', '🇺🇸 美国代理-UR', '🇺🇸 美国客户端-UR']) {
+  for (const 住宅节点名 of ['🇩🇪 德国住宅-UR', '🇨🇦 加拿大住宅-UR', 托管代理节点名(), '🇺🇸 美国客户端-UR']) {
     if (前置名称.includes(住宅节点名)) 主力成员.push(住宅节点名);
   }
   const 域名系统 = 自定义域名系统 || 'https://223.5.5.5/dns-query';
@@ -5609,9 +5615,9 @@ function 更新配置值() {
   UR德国主机 = String(有效配置.urDeHost || '').trim().toLowerCase();
   UR加拿大主机 = String(有效配置.urCaHost || '').trim().toLowerCase();
   UR美国栈主机 = String(有效配置.urUsStackHost || '').trim().toLowerCase();
-  UR美国代理已开启 = 有效配置.urUsProxyEnabled === 'yes';
-  UR美国代理主机 = String(有效配置.urUsProxyHost || '').trim().toLowerCase();
-  UR美国代理端口 = parseInt(有效配置.urUsProxyPort) || 7143;
+  UR托管代理已开启 = 有效配置.urUsProxyEnabled === 'yes';
+  UR托管代理主机 = String(有效配置.urUsProxyHost || '').trim().toLowerCase();
+  UR托管代理端口 = parseInt(有效配置.urUsProxyPort) || 7143;
   启用优选地址 = 有效配置.epi === 'yes';
   启用仓库优选 = 有效配置.egi === 'yes';
   启用原生地址 = 有效配置.ena === 'yes';
