@@ -46,7 +46,7 @@ function nodeOutbound(node) {
     outbound.uuid = node.uuid;
     if (node.flow) outbound.flow = node.flow;
   } else if (node.proto === 'trojan') outbound.password = node.password;
-  // http（UR 美国托管代理）：无账密，token 在 server 主机名首标签里，不发 password。
+  // http（UR 托管代理）：无账密，token 在 server 主机名首标签里，不发 password。
   // security 是协议层明确声明，优先于 tls 布尔值；只有 security 缺失时才看 tls。
   const security = node.security === null || node.security === undefined || node.security === ''
     ? null
