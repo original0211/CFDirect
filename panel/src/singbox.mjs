@@ -3,8 +3,11 @@ import { gunzipSync } from 'node:zlib';
 import { isIP } from 'node:net';
 
 const autoTag = '♻️ 自动选择';
+// Enzonic 备用自动组（与 enzonic.mjs 的 ENZONIC_AUTO_GROUP 同名；此处不
+// import enzonic.mjs，避免 singbox 构建链多带拉取逻辑）。
+const enzonicAutoTag = '♻️ Enzonic自动';
 const serviceGroups = ['🌍 国外媒体', '📲 电报信息', '🌐 谷歌服务', '🤖 OpenAI', 'Ⓜ️ 微软服务', '🍎 苹果服务', '📺 哔哩哔哩', '📹 油管视频', '🎬 奈飞视频', '🎯 全球直连', '🐟 漏网之鱼'];
-const reservedTags = ['select', 'direct', autoTag, '🚀 节点选择', '🛑 全球拦截', '🍃 应用净化', ...serviceGroups];
+const reservedTags = ['select', 'direct', autoTag, enzonicAutoTag, '🚀 节点选择', '🛑 全球拦截', '🍃 应用净化', ...serviceGroups];
 let snapshot;
 
 function inlineRuleSets() {
@@ -107,9 +110,16 @@ export function buildSingboxConfig(parsedNodes, options = {}) {
     console.warn('[cfdirect] sing-box DNS 配置无效，已回落默认 DoH:', error.message);
     dns = remoteDns('https://223.5.5.5/dns-query');
   }
-  const bootstrapDomains = [...new Set([...nodes.flatMap(node => [node.server, node.sni, node.host]), dns.server].map(hostname).filter(value => value && !isIP(value)))];
+  // Enzonic 备用（options.enzonic = enzonic.mjs 解析结果）：singbox 无
+  // ⭐ 主力组，♻️ Enzonic自动 进主 selector（♻️ 自动选择之后）；6 个
+  // outbound 不进 ♻️ 自动选择与经典服务组（只认 names）。缺席时逐字不变。
+  const enzonic = options.enzonic?.outbounds?.length ? options.enzonic : null;
+  const enzonicNames = enzonic ? enzonic.names : [];
+  const bootstrapDomains = [...new Set([...nodes.flatMap(node => [node.server, node.sni, node.host]), ...(enzonic ? enzonic.outbounds.map(outbound => outbound.server) : []), dns.server].map(hostname).filter(value => value && !isIP(value)))];
   const preferred = names.length ? autoTag : 'direct';
-  const choices = names.length ? [autoTag, ...names, 'direct'] : ['direct'];
+  const choices = names.length || enzonic
+    ? [...(names.length ? [autoTag] : []), ...(enzonic ? [enzonicAutoTag] : []), ...names, 'direct']
+    : ['direct'];
   const groups = serviceGroups.map(tag => ({
     type: 'selector', tag,
     outbounds: tag === '🎯 全球直连' ? ['direct'] : ['select', ...names, 'direct'],
@@ -139,8 +149,10 @@ export function buildSingboxConfig(parsedNodes, options = {}) {
     outbounds: [
       { type: 'selector', tag: 'select', outbounds: choices, default: preferred },
       ...(names.length ? [{ type: 'urltest', tag: autoTag, outbounds: names, url: 'https://www.gstatic.com/generate_204', interval: '30m', tolerance: 50, idle_timeout: '30m', interrupt_exist_connections: false }] : []),
+      ...(enzonic ? [{ type: 'urltest', tag: enzonicAutoTag, outbounds: enzonicNames, url: 'https://www.gstatic.com/generate_204', interval: '30m', tolerance: 50, idle_timeout: '30m', interrupt_exist_connections: false }] : []),
       ...groups,
       ...nodes.map(nodeOutbound),
+      ...(enzonic ? enzonic.outbounds : []),
       { type: 'direct', tag: 'direct' },
     ],
     route: {
