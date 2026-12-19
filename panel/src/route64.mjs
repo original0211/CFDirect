@@ -17,7 +17,12 @@ export const ROUTE64_GROUP_NAME = '🇯🇵 Route64东京';
 // 84.75.178.7:23713，systemd route64-udp-relay），中转节点只是换
 // endpoint 的普通 WG 节点（roadwarrior 服务端学源地址，透明转发）。
 // VPS 回环经中继实测握手+YouTube 200（2026-12-19）。不再依赖 Enzonic
-// 在场，Route64 开启即发直连+中转双节点。
+// 在场。
+// 四改（2026-12-19 Brody 点选）：只发中转单节点、撤直连。直连+中转
+// 同密钥同地址双 peer 同场会互抢东京服务端会话（服务端一个 peer 只认
+// 一个当前 endpoint，直连握手包到达即抢走会话，中转保活包无回包——
+// 23:05 抓包实证）；直连国内已证不通。直连常量/代码保留备查，勿恢复
+// 双发；要恢复直连须先给它独立密钥（第二条隧道）。
 // 节点名 2026-12-19 三改「·中转」→「-中转」：旧名在 Vessel 攒了
 // 测速失败历史，刷新订阅后组内不显示（疑隐藏超时代理按名藏节点，
 // computeHideTimeout）；新名无历史记录。服务端订阅与官方 mihomo
@@ -68,12 +73,14 @@ export function resolveRoute64Node(config = {}) {
       persistent_keepalive_interval: ROUTE64_KEEPALIVE
     }]
   });
+  // 只发中转单节点（四改，见上）：name/clashLine/singboxEndpoint 即中转，
+  // 直连（ROUTE64_SERVER）不渲染，避免同密钥双 peer 互抢会话。
   return {
-    name: ROUTE64_NODE_NAME,
+    name: ROUTE64_RELAY_NODE_NAME,
     relayName: ROUTE64_RELAY_NODE_NAME,
-    clashLine: clashLine(ROUTE64_NODE_NAME, ROUTE64_SERVER, ROUTE64_PORT),
+    clashLine: clashLine(ROUTE64_RELAY_NODE_NAME, ROUTE64_RELAY_SERVER, ROUTE64_RELAY_PORT),
     relayClashLine: clashLine(ROUTE64_RELAY_NODE_NAME, ROUTE64_RELAY_SERVER, ROUTE64_RELAY_PORT),
-    singboxEndpoint: singboxEndpoint(ROUTE64_NODE_NAME, ROUTE64_SERVER, ROUTE64_PORT),
+    singboxEndpoint: singboxEndpoint(ROUTE64_RELAY_NODE_NAME, ROUTE64_RELAY_SERVER, ROUTE64_RELAY_PORT),
     relaySingboxEndpoint: singboxEndpoint(ROUTE64_RELAY_NODE_NAME, ROUTE64_RELAY_SERVER, ROUTE64_RELAY_PORT)
   };
 }

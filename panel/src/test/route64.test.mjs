@@ -1,5 +1,5 @@
 // CFDirect Route64 备用节点单测：route64Enabled + route64PrivateKey 时
-// 「🇯🇵 Route64东京-WG」单节点挂 ⭐ 主力尾部（clash/vg）/ 主 selector
+// 「🇯🇵 Route64东京-中转」单节点挂（直连已撤，同密钥双 peer 互抢） ⭐ 主力尾部（clash/vg）/ 主 selector
 // （singbox endpoints）；关闭/无钥/坏钥一律省略且输出逐字不变。私钥全用
 // 假 fixture，真实值只存线上 KV。
 import assert from 'node:assert/strict';
@@ -55,8 +55,9 @@ test('resolveRoute64Node：关闭/无钥/坏钥 null，开启产出三件', () =
   assert.equal(resolveRoute64Node({ route64Enabled: 'yes', route64PrivateKey: 'bad' }), null);
   assert.equal(resolveRoute64Node({ route64Enabled: 'no', route64PrivateKey: FAKE_KEY }), null);
   const node = resolveRoute64Node({ route64Enabled: 'yes', route64PrivateKey: FAKE_KEY });
-  assert.equal(node.name, ROUTE64_NODE_NAME);
-  assert.match(node.clashLine, /type: wireguard, server: 84\.75\.178\.7, port: 23713/);
+  assert.equal(node.name, ROUTE64_RELAY_NODE_NAME);
+  assert.match(node.clashLine, /type: wireguard, server: 43\.131\.39\.104, port: 23713/);
+  assert.ok(!node.clashLine.includes('84.75.178.7'));
   assert.match(node.clashLine, /allowed-ips: \["::\/0"\], udp: true, mtu: 1420, persistent-keepalive: 15/);
   // 本地 IPv6 地址须填 ipv6: 字段（mihomo WG 文档：ip=IPv4、ipv6=IPv6）
   assert.match(node.clashLine, /ipv6: "2a11:6c7:f49:e4c::2"/);
@@ -102,10 +103,12 @@ test('singbox：开启含 endpoint 且进主 selector；关闭逐字不变', asy
     const on = await sub(ON, 'singbox');
     assert.ok(!off.includes('Route64'));
     const parsed = JSON.parse(on);
-    assert.equal(parsed.endpoints.length, 2);
-    assert.equal(parsed.endpoints[0].tag, ROUTE64_NODE_NAME);
+    assert.equal(parsed.endpoints.length, 1);
+    assert.equal(parsed.endpoints[0].tag, ROUTE64_RELAY_NODE_NAME);
+    assert.ok(!on.includes(ROUTE64_NODE_NAME));
     const select = parsed.outbounds.find(o => o.tag === 'select');
-    assert.ok(select.outbounds.includes(ROUTE64_NODE_NAME));
+    assert.ok(select.outbounds.includes(ROUTE64_RELAY_NODE_NAME));
+    assert.ok(!select.outbounds.includes(ROUTE64_NODE_NAME));
     const noKey = await sub({ ...BASE, route64Enabled: 'yes' }, 'singbox');
     assert.equal(noKey, off);
   });
@@ -146,13 +149,16 @@ test('中转：VPS UDP 中继 endpoint 常发（不依赖 Enzonic）、无 diale
       assert.ok(!on.split('\n').filter(l => l.includes('Route64')).some(l => l.includes('dialer-proxy')), target);
       assert.ok(!on.includes('Enzonic中转'), target);
       const 组段 = on.split('name: "' + ROUTE64_GROUP_NAME + '"')[1];
-      assert.ok(组段.includes(ROUTE64_NODE_NAME) && 组段.includes(ROUTE64_RELAY_NODE_NAME), target);
+      assert.ok(组段.includes(ROUTE64_RELAY_NODE_NAME), target);
+      // 直连已撤：全订阅不得出现直连名/直连 endpoint（双 peer 互抢）
+      assert.ok(!on.includes(ROUTE64_NODE_NAME), target);
+      assert.ok(!on.includes('84.75.178.7'), target);
     }
     const sb = JSON.parse(await sub(ON, 'singbox'));
-    assert.equal(sb.endpoints.length, 2);
-    assert.equal(sb.endpoints[1].tag, ROUTE64_RELAY_NODE_NAME);
-    assert.equal(sb.endpoints[1].peers[0].address, ROUTE64_RELAY_SERVER);
-    assert.equal(sb.endpoints[1].detour, undefined);
+    assert.equal(sb.endpoints.length, 1);
+    assert.equal(sb.endpoints[0].tag, ROUTE64_RELAY_NODE_NAME);
+    assert.equal(sb.endpoints[0].peers[0].address, ROUTE64_RELAY_SERVER);
+    assert.equal(sb.endpoints[0].detour, undefined);
     const select = sb.outbounds.find(o => o.tag === 'select');
     assert.ok(select.outbounds.includes(ROUTE64_RELAY_NODE_NAME));
   });

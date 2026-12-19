@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
 import { buildSingboxConfig, normalizeNodeNames } from './singbox.mjs';
 import { ENZONIC_AUTO_GROUP, resolveEnzonicNodes } from './enzonic.mjs';
-import { ROUTE64_GROUP_NAME, ROUTE64_NODE_NAME, ROUTE64_PROBE_URL, ROUTE64_RELAY_NODE_NAME, resolveRoute64Node } from './route64.mjs';
+import { ROUTE64_GROUP_NAME, ROUTE64_PROBE_URL, ROUTE64_RELAY_NODE_NAME, resolveRoute64Node } from './route64.mjs';
 export function createSubscriptionEngine(config, uuid) {
 const 基础64文本解码器 = new TextDecoder();
 
@@ -911,11 +911,10 @@ function 生成值值589(链接列表588, 本地值587 = {}) {
   const 值值580 = ['proxies:'];
   for (const 数量值579 of 节点列表586) 值值580.push(构建值节点行(数量值579));
   if (Enzonic节点586) 值值580.push(...Enzonic节点586.lines);
-  if (Route64节点) 值值580.push(Route64节点.clashLine);
-  // 中转变体：endpoint 换 VPS UDP 中继的普通 WG 节点，常发。
+  // 只发中转单节点（同密钥双 peer 互抢会话，见 route64.mjs 四改）。
   if (Route64节点) 值值580.push(Route64节点.relayClashLine);
   const 节点仅 = 名称列表584.length ? 名称列表584.map(数量值578 => `      - ${处理本地值622(数量值578)}`).join('\n') : '      - DIRECT';
-  const 值值577 = [解码64('cHJveHktZ3JvdXBzOg=='), ...(主力成员584.length ? ['  - name: "⭐ 主力"', '    type: select', '    proxies:', 主力成员行] : []), '  - name: "🚀 节点选择"', '    type: select', '    proxies:', ...(主力成员584.length ? ['      - "⭐ 主力"'] : []), '      - "♻️ 自动选择"', '      - "🎯 全球直连"', 节点仅, '  - name: "♻️ 自动选择"', '    type: url-test', '    url: https://www.gstatic.com/generate_204', '    interval: 1800', '    tolerance: 50', '    lazy: true', '    proxies:', 节点仅, ...(Enzonic节点586 ? ['  - name: "' + ENZONIC_AUTO_GROUP + '"', '    type: url-test', '    url: https://www.gstatic.com/generate_204', '    interval: 1800', '    tolerance: 50', '    lazy: true', '    proxies:', Enzonic节点586.names.map(名称 => `      - ${处理本地值622(名称)}`).join('\n')] : []), ...(Route64节点 ? ['  - name: "' + ROUTE64_GROUP_NAME + '"', '    type: url-test', '    url: ' + ROUTE64_PROBE_URL, '    interval: 1800', '    tolerance: 50', '    lazy: true', '    proxies:', '      - ' + 处理本地值622(ROUTE64_NODE_NAME), '      - ' + 处理本地值622(ROUTE64_RELAY_NODE_NAME)] : []), '  - name: "🌍 国外媒体"', '    type: select', '    proxies:', 处理值选择值(名称列表584), '  - name: "📺 哔哩哔哩"', '    type: select', '    proxies:', 处理值选择值(名称列表584, {
+  const 值值577 = [解码64('cHJveHktZ3JvdXBzOg=='), ...(主力成员584.length ? ['  - name: "⭐ 主力"', '    type: select', '    proxies:', 主力成员行] : []), '  - name: "🚀 节点选择"', '    type: select', '    proxies:', ...(主力成员584.length ? ['      - "⭐ 主力"'] : []), '      - "♻️ 自动选择"', '      - "🎯 全球直连"', 节点仅, '  - name: "♻️ 自动选择"', '    type: url-test', '    url: https://www.gstatic.com/generate_204', '    interval: 1800', '    tolerance: 50', '    lazy: true', '    proxies:', 节点仅, ...(Enzonic节点586 ? ['  - name: "' + ENZONIC_AUTO_GROUP + '"', '    type: url-test', '    url: https://www.gstatic.com/generate_204', '    interval: 1800', '    tolerance: 50', '    lazy: true', '    proxies:', Enzonic节点586.names.map(名称 => `      - ${处理本地值622(名称)}`).join('\n')] : []), ...(Route64节点 ? ['  - name: "' + ROUTE64_GROUP_NAME + '"', '    type: url-test', '    url: ' + ROUTE64_PROBE_URL, '    interval: 1800', '    tolerance: 50', '    lazy: true', '    proxies:', '      - ' + 处理本地值622(ROUTE64_RELAY_NODE_NAME)] : []), '  - name: "🌍 国外媒体"', '    type: select', '    proxies:', 处理值选择值(名称列表584), '  - name: "📺 哔哩哔哩"', '    type: select', '    proxies:', 处理值选择值(名称列表584, {
     directFirst: true
   }), '  - name: "📹 油管视频"', '    type: select', '    proxies:', 处理值选择值(名称列表584, {
     extraGroups: ['🌍 国外媒体']
@@ -1397,7 +1396,7 @@ async function 生成家宽链式值(链接列表) {
   const 节点段 = ['proxies:'];
   for (const 项 of 前置节点) 节点段.push(构建值节点行(项));
   if (Enzonic节点vg) 节点段.push(...Enzonic节点vg.lines);
-  if (Route64节点) 节点段.push(Route64节点.clashLine);
+  // 只发中转单节点（同密钥双 peer 互抢会话，见 route64.mjs 四改）。
   if (Route64节点) 节点段.push(Route64节点.relayClashLine);
   家宽项.forEach((节点, 下标) => {
     const 行 = [
@@ -1455,7 +1454,7 @@ async function 生成家宽链式值(链接列表) {
   if (Route64节点) {
     分组段.push('  - name: "' + ROUTE64_GROUP_NAME + '"', '    type: url-test',
       '    url: ' + ROUTE64_PROBE_URL, '    interval: 1800', '    tolerance: 50', '    lazy: true',
-      '    proxies:', 列出([ROUTE64_NODE_NAME, ROUTE64_RELAY_NODE_NAME]));
+      '    proxies:', 列出([ROUTE64_RELAY_NODE_NAME]));
   }
   // 全量几十个节点，测一轮就是几十次握手，间隔取 600 平衡新鲜与开销、用到才测
   分组段.push('  - name: "' + 家宽自动 + '"', '    type: fallback',
@@ -2201,7 +2200,7 @@ async function 处理订阅值(请求241, 用户240 = null) {
       route64Title: 'Route64 备用节点 (route64Enabled)',
       route64Enable: '启用 Route64 东京 WireGuard 节点',
       route64PrivateKeyLabel: 'WireGuard 私钥（route64PrivateKey）',
-      route64Hint: '开启后「🇯🇵 Route64东京-WG」单节点挂 ⭐ 主力组尾部（sing-box 进主 selector）；纯 IPv6 固定出口，纯 IPv4 站点走不了。私钥等同密码，只存配置、勿外传。',
+      route64Hint: '开启后「🇯🇵 Route64东京-中转」单节点挂 ⭐ 主力组尾部（sing-box 进主 selector）；纯 IPv6 固定出口，纯 IPv4 站点走不了。私钥等同密码，只存配置、勿外传。',
       route64Unsupported: '当前内核不支持 Route64 字段，请先更新配套内核。',
       latencyTestHint: '检测可用性；延迟按面板服务器位置测得。',
       optFilterTitle: '优选IP筛选设置',
@@ -2417,7 +2416,7 @@ en: {
       route64Title: 'Route64 backup node (route64Enabled)',
       route64Enable: 'Enable Route64 Tokyo WireGuard node',
       route64PrivateKeyLabel: 'WireGuard private key (route64PrivateKey)',
-      route64Hint: 'When enabled, the single "🇯🇵 Route64东京-WG" node hangs at the end of ⭐ 主力 (main selector on sing-box); IPv6-only fixed exit, IPv4-only sites will not work. The private key is a credential: keep it in config only.',
+      route64Hint: 'When enabled, the single "🇯🇵 Route64东京-中转" node hangs at the end of ⭐ 主力 (main selector on sing-box); IPv6-only fixed exit, IPv4-only sites will not work. The private key is a credential: keep it in config only.',
       route64Unsupported: 'The current core does not support the Route64 fields. Please update the matching core first.',
       latencyTestHint: 'Checks availability; latency is measured from the panel server location.',
       optFilterTitle: 'Preferred IP Filter Settings',
