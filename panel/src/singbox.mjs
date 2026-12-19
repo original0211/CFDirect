@@ -8,7 +8,7 @@ const autoTag = '♻️ 自动选择';
 const enzonicAutoTag = '♻️ Enzonic自动';
 // Route64 备用节点名（与 route64.mjs 的 ROUTE64_NODE_NAME 同名）。
 const route64Tag = '🇯🇵 Route64东京-WG';
-const route64RelayTag = '🇯🇵 Route64东京·中转';
+const route64RelayTag = '🇯🇵 Route64东京-中转';
 const serviceGroups = ['🌍 国外媒体', '📲 电报信息', '🌐 谷歌服务', '🤖 OpenAI', 'Ⓜ️ 微软服务', '🍎 苹果服务', '📺 哔哩哔哩', '📹 油管视频', '🎬 奈飞视频', '🎯 全球直连', '🐟 漏网之鱼'];
 const reservedTags = ['select', 'direct', autoTag, enzonicAutoTag, route64Tag, route64RelayTag, '🚀 节点选择', '🛑 全球拦截', '🍃 应用净化', ...serviceGroups];
 let snapshot;

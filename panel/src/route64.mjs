@@ -18,7 +18,11 @@ export const ROUTE64_GROUP_NAME = '🇯🇵 Route64东京';
 // endpoint 的普通 WG 节点（roadwarrior 服务端学源地址，透明转发）。
 // VPS 回环经中继实测握手+YouTube 200（2026-12-19）。不再依赖 Enzonic
 // 在场，Route64 开启即发直连+中转双节点。
-export const ROUTE64_RELAY_NODE_NAME = '🇯🇵 Route64东京·中转';
+// 节点名 2026-12-19 三改「·中转」→「-中转」：旧名在 Vessel 攒了
+// 测速失败历史，刷新订阅后组内不显示（疑隐藏超时代理按名藏节点，
+// computeHideTimeout）；新名无历史记录。服务端订阅与官方 mihomo
+// 双节点均正常，勿改回旧名。
+export const ROUTE64_RELAY_NODE_NAME = '🇯🇵 Route64东京-中转';
 export const ROUTE64_RELAY_SERVER = '43.131.39.104';
 export const ROUTE64_RELAY_PORT = 23713;
 export const ROUTE64_PROBE_URL = 'https://ipv6.google.com/generate_204';
