@@ -1,0 +1,50 @@
+// CFDirect Route64 备用节点：Route64 免费东京 WireGuard 隧道（纯 IPv6，
+// 固定 /56 前缀），以单个节点挂 ⭐ 主力组尾部（clash/vg）/ 主 selector
+// （singbox）。endpoint/公钥/客户端地址非秘密、写死代码；私钥是凭据，
+// 只从配置 route64PrivateKey 读，代码不内置真实值。fail-open：未开启/
+// 私钥空/格式非法一律返回 null，订阅照常生成、只是没有该节点。
+export const ROUTE64_NODE_NAME = '🇯🇵 Route64东京-WG';
+
+const ROUTE64_SERVER = '84.75.178.7';
+const ROUTE64_PORT = 23713;
+const ROUTE64_PUBLIC_KEY = 'Ja55V7QY/Ml4uqgmeaYX3zehObY4gI8kli8F7b0Z4Wo=';
+const ROUTE64_ADDRESS = '2a11:6c7:f49:e4c::2/64';
+const ROUTE64_MTU = 1420;
+const ROUTE64_KEEPALIVE = 15;
+
+const TRUTHY = value => ['yes', 'true', '1', 'on'].includes(String(value ?? '').trim().toLowerCase());
+// WireGuard 私钥为 32 字节 base64（44 字符、单 = 结尾）。
+const KEY_PATTERN = /^[A-Za-z0-9+/]{43}=$/;
+
+export function resolveRoute64Node(config = {}) {
+  if (!TRUTHY(config.route64Enabled)) return null;
+  const privateKey = String(config.route64PrivateKey || '').trim();
+  if (!KEY_PATTERN.test(privateKey)) return null;
+  return {
+    name: ROUTE64_NODE_NAME,
+    clashLine: '  - {name: ' + JSON.stringify(ROUTE64_NODE_NAME)
+      + ', type: wireguard, server: ' + ROUTE64_SERVER
+      + ', port: ' + ROUTE64_PORT
+      + ', ip: ' + JSON.stringify(ROUTE64_ADDRESS.split('/')[0])
+      + ', private-key: ' + JSON.stringify(privateKey)
+      + ', public-key: ' + JSON.stringify(ROUTE64_PUBLIC_KEY)
+      + ', allowed-ips: ["::/0"], udp: true, mtu: ' + ROUTE64_MTU
+      + ', persistent-keepalive: ' + ROUTE64_KEEPALIVE + '}',
+    // sing-box 现行 schema：WireGuard 是 endpoints[] 一员（非 outbound），
+    // tag 进主 selector 即可选（官方文档 configuration/endpoint/wireguard）。
+    singboxEndpoint: {
+      type: 'wireguard',
+      tag: ROUTE64_NODE_NAME,
+      mtu: ROUTE64_MTU,
+      address: [ROUTE64_ADDRESS],
+      private_key: privateKey,
+      peers: [{
+        address: ROUTE64_SERVER,
+        port: ROUTE64_PORT,
+        public_key: ROUTE64_PUBLIC_KEY,
+        allowed_ips: ['::/0'],
+        persistent_keepalive_interval: ROUTE64_KEEPALIVE
+      }]
+    }
+  };
+}

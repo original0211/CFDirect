@@ -6,8 +6,10 @@ const autoTag = '♻️ 自动选择';
 // Enzonic 备用自动组（与 enzonic.mjs 的 ENZONIC_AUTO_GROUP 同名；此处不
 // import enzonic.mjs，避免 singbox 构建链多带拉取逻辑）。
 const enzonicAutoTag = '♻️ Enzonic自动';
+// Route64 备用节点名（与 route64.mjs 的 ROUTE64_NODE_NAME 同名）。
+const route64Tag = '🇯🇵 Route64东京-WG';
 const serviceGroups = ['🌍 国外媒体', '📲 电报信息', '🌐 谷歌服务', '🤖 OpenAI', 'Ⓜ️ 微软服务', '🍎 苹果服务', '📺 哔哩哔哩', '📹 油管视频', '🎬 奈飞视频', '🎯 全球直连', '🐟 漏网之鱼'];
-const reservedTags = ['select', 'direct', autoTag, enzonicAutoTag, '🚀 节点选择', '🛑 全球拦截', '🍃 应用净化', ...serviceGroups];
+const reservedTags = ['select', 'direct', autoTag, enzonicAutoTag, route64Tag, '🚀 节点选择', '🛑 全球拦截', '🍃 应用净化', ...serviceGroups];
 let snapshot;
 
 function inlineRuleSets() {
@@ -115,10 +117,13 @@ export function buildSingboxConfig(parsedNodes, options = {}) {
   // outbound 不进 ♻️ 自动选择与经典服务组（只认 names）。缺席时逐字不变。
   const enzonic = options.enzonic?.outbounds?.length ? options.enzonic : null;
   const enzonicNames = enzonic ? enzonic.names : [];
+  // Route64 备用（options.route64 = route64.mjs 节点对象）：WireGuard 走
+  // endpoints[]，tag 进主 selector（Enzonic自动 之后）。缺席时逐字不变。
+  const route64 = options.route64?.singboxEndpoint ? options.route64 : null;
   const bootstrapDomains = [...new Set([...nodes.flatMap(node => [node.server, node.sni, node.host]), ...(enzonic ? enzonic.outbounds.map(outbound => outbound.server) : []), dns.server].map(hostname).filter(value => value && !isIP(value)))];
   const preferred = names.length ? autoTag : 'direct';
-  const choices = names.length || enzonic
-    ? [...(names.length ? [autoTag] : []), ...(enzonic ? [enzonicAutoTag] : []), ...names, 'direct']
+  const choices = names.length || enzonic || route64
+    ? [...(names.length ? [autoTag] : []), ...(enzonic ? [enzonicAutoTag] : []), ...(route64 ? [route64Tag] : []), ...names, 'direct']
     : ['direct'];
   const groups = serviceGroups.map(tag => ({
     type: 'selector', tag,
@@ -142,6 +147,7 @@ export function buildSingboxConfig(parsedNodes, options = {}) {
       ],
       final: 'remote',
     },
+    ...(route64 ? { endpoints: [route64.singboxEndpoint] } : {}),
     inbounds: [
       { type: 'mixed', tag: 'mixed-in', listen: '127.0.0.1', listen_port: 2080 },
       { type: 'tun', tag: 'tun-in', interface_name: 'sing-box', address: ['172.19.0.1/30', 'fdfe:dcba:9876::1/126'], mtu: 1500, auto_route: true, strict_route: true, stack: 'mixed' },

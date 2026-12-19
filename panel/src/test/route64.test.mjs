@@ -1,0 +1,106 @@
+// CFDirect Route64 备用节点单测：route64Enabled + route64PrivateKey 时
+// 「🇯🇵 Route64东京-WG」单节点挂 ⭐ 主力尾部（clash/vg）/ 主 selector
+// （singbox endpoints）；关闭/无钥/坏钥一律省略且输出逐字不变。私钥全用
+// 假 fixture，真实值只存线上 KV。
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { createSubscriptionEngine } from '../engine.mjs';
+import { ROUTE64_NODE_NAME, resolveRoute64Node } from '../route64.mjs';
+
+const UUID = '351c9981-04b6-4103-aa4b-864aa9c91469';
+const BASE = { ae: 'yes', epd: 'no', epi: 'yes', egi: 'no', ena: 'no', ev: 'yes', jk: 'yes', yx: '104.16.1.1:443#手填节点' };
+const FAKE_KEY = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
+const ON = { ...BASE, route64Enabled: 'yes', route64PrivateKey: FAKE_KEY };
+
+function 家宽清单() {
+  const cfg = a => Buffer.from(['client', 'dev tun', 'proto tcp', 'remote ' + a + ' 1194', 'cipher AES-128-CBC', 'auth SHA1', '<ca>', '-----BEGIN CERTIFICATE-----', 'CA', '-----END CERTIFICATE-----', '</ca>', '<cert>', '-----BEGIN CERTIFICATE-----', 'CERT', '-----END CERTIFICATE-----', '</cert>', '<key>', '-----BEGIN PRIVATE KEY-----', 'KEY', '-----END PRIVATE KEY-----', '</key>', ''].join('\n'), 'utf8').toString('base64');
+  const row = ['vpn-1', '203.0.113.10', '100', '10', '5000000', 'JP', 'JP', '1', '100', '1', '1000', '2w', 'op', '', cfg('203.0.113.10')].join(',');
+  return ['*vpn_servers', '#HostName,IP,Score,Ping,Speed,CountryLong,CountryShort,NumVpnSessions,Uptime,TotalUsers,TotalTraffic,LogType,Operator,Message,OpenVPN_ConfigData_Base64', row, '*'].join('\n');
+}
+
+async function 注入环境(fn) {
+  const 原fetch = globalThis.fetch;
+  globalThis.__CFDIRECT_DNS_DEPS__ = { resolve: async () => null };
+  globalThis.fetch = async () => new Response(家宽清单(), { status: 200 });
+  try { return await fn(); } finally {
+    globalThis.fetch = 原fetch;
+    delete globalThis.__CFDIRECT_DNS_DEPS__;
+  }
+}
+
+const sub = async (config, target) => {
+  const engine = createSubscriptionEngine(config, UUID);
+  const response = await engine.subscribe(new Request('https://worker.example/' + UUID + '/sub?target=' + target));
+  assert.equal(response.status, 200);
+  return response.text();
+};
+
+function 主力成员(yaml) {
+  const 段 = yaml.split('proxy-groups:')[1];
+  const 组 = /- name: "⭐ 主力"\n    type: select\n    proxies:\n((?:      - .+\n)+)/.exec(段);
+  if (!组) return null;
+  return 组[1].trim().split('\n').map(行 => 行.replace(/^\s*-\s*"?/, '').replace(/"$/, ''));
+}
+
+test('引擎默认值：Route64 两键', () => {
+  const defaults = createSubscriptionEngine({}, UUID).defaults;
+  assert.equal(defaults.route64Enabled, 'no');
+  assert.equal(defaults.route64PrivateKey, '');
+});
+
+test('resolveRoute64Node：关闭/无钥/坏钥 null，开启产出三件', () => {
+  assert.equal(resolveRoute64Node({}), null);
+  assert.equal(resolveRoute64Node({ route64Enabled: 'yes' }), null);
+  assert.equal(resolveRoute64Node({ route64Enabled: 'yes', route64PrivateKey: 'bad' }), null);
+  assert.equal(resolveRoute64Node({ route64Enabled: 'no', route64PrivateKey: FAKE_KEY }), null);
+  const node = resolveRoute64Node({ route64Enabled: 'yes', route64PrivateKey: FAKE_KEY });
+  assert.equal(node.name, ROUTE64_NODE_NAME);
+  assert.match(node.clashLine, /type: wireguard, server: 84\.75\.178\.7, port: 23713/);
+  assert.match(node.clashLine, /allowed-ips: \["::\/0"\], udp: true, mtu: 1420, persistent-keepalive: 15/);
+  assert.equal(node.singboxEndpoint.type, 'wireguard');
+  assert.deepEqual(node.singboxEndpoint.address, ['2a11:6c7:f49:e4c::2/64']);
+  assert.equal(node.singboxEndpoint.peers[0].port, 23713);
+  assert.deepEqual(node.singboxEndpoint.peers[0].allowed_ips, ['::/0']);
+});
+
+test('clash：开启含节点且主力尾部；关闭逐字不变', async () => {
+  await 注入环境(async () => {
+    const off = await sub(BASE, 'clash');
+    const on = await sub(ON, 'clash');
+    assert.ok(!off.includes('Route64'));
+    assert.ok(on.includes('type: wireguard'));
+    const members = 主力成员(on);
+    assert.equal(members[members.length - 1], ROUTE64_NODE_NAME);
+    const noKey = await sub({ ...BASE, route64Enabled: 'yes' }, 'clash');
+    assert.equal(noKey, off);
+  });
+});
+
+test('vg：开启含节点且主力尾部；关闭逐字不变', async () => {
+  await 注入环境(async () => {
+    const off = await sub(BASE, 'vg');
+    const on = await sub(ON, 'vg');
+    assert.ok(!off.includes('Route64'));
+    assert.ok(on.includes('type: wireguard'));
+    const members = 主力成员(on);
+    assert.equal(members[members.length - 1], ROUTE64_NODE_NAME);
+    const noKey = await sub({ ...BASE, route64Enabled: 'yes', route64PrivateKey: '' }, 'vg');
+    assert.equal(noKey, off);
+  });
+});
+
+test('singbox：开启含 endpoint 且进主 selector；关闭逐字不变', async () => {
+  await 注入环境(async () => {
+    const off = await sub(BASE, 'singbox');
+    const on = await sub(ON, 'singbox');
+    assert.ok(!off.includes('Route64'));
+    const parsed = JSON.parse(on);
+    assert.equal(parsed.endpoints.length, 1);
+    assert.equal(parsed.endpoints[0].tag, ROUTE64_NODE_NAME);
+    const select = parsed.outbounds.find(o => o.tag === 'select');
+    assert.ok(select.outbounds.includes(ROUTE64_NODE_NAME));
+    const noKey = await sub({ ...BASE, route64Enabled: 'yes' }, 'singbox');
+    assert.equal(noKey, off);
+  });
+});

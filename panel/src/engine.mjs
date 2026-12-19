@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
 import { buildSingboxConfig, normalizeNodeNames } from './singbox.mjs';
 import { ENZONIC_AUTO_GROUP, resolveEnzonicNodes } from './enzonic.mjs';
+import { ROUTE64_NODE_NAME, resolveRoute64Node } from './route64.mjs';
 export function createSubscriptionEngine(config, uuid) {
 const 基础64文本解码器 = new TextDecoder();
 
@@ -90,6 +91,9 @@ let Enzonic订阅网址 = '';
 // （singbox）；null 表示未开启/拉取失败，本轮输出与此前逐字一致。
 let 本轮Enzonic节点 = null;
 
+// Route64 备用节点（route64.mjs）：开启且私钥合法时为节点对象，否则 null。
+let Route64节点 = null;
+
 // CFDirect UR 托管代理节点：URnetwork 官方免费 HTTPS 托管代理（token 在
 // 主机名首标签、无账密），与德/加 vless 隧道节点不同协议——clash 里是
 // type:http + tls、sing-box 里是 type:http 出站。主机/端口只从配置读（配置
@@ -153,6 +157,8 @@ const supportsCountryViaProxy = Object.hasOwn(config, 'countryViaProxy');
 const supportsUrNodes = Object.hasOwn(config, 'urEnabled');
 // CFDirect Enzonic 备用节点：同 UR 先例，内核 F 表没有 enzonic 键时禁用控件。
 const supportsEnzonic = Object.hasOwn(config, 'enzonicEnabled');
+// CFDirect Route64 备用节点：同 Enzonic 先例，内核 F 表没有 route64 键时禁用控件。
+const supportsRoute64 = Object.hasOwn(config, 'route64Enabled');
 const 配置默认值 = {
   freeCpu: 'no',
   eg: 'auto',
@@ -215,6 +221,8 @@ const 配置默认值 = {
   urUsProxyPort: '7143',
   enzonicEnabled: 'no',
   enzonicSubUrl: '',
+  route64Enabled: 'no',
+  route64PrivateKey: '',
   subMode: 'worker',
   warpConf: '',
   warpEps: '',
@@ -268,7 +276,7 @@ function 整理有效配置(配置) {
     ...配置默认值,
     ...配置
   };
-  ['freeCpu', 'ev', 'et', 'ex', 'ech', 'ena', 'epd', 'epi', 'egi', 'ipv4', 'ipv6', 'ispMobile', 'ispUnicom', 'ispTelecom', 'jk', 'optimizerAuto', 'optimizerCustomPref', 'optimizerUseCidr', 'countryNodes', 'countryViaProxy', 'urEnabled', 'enzonicEnabled'].forEach(键 => {
+  ['freeCpu', 'ev', 'et', 'ex', 'ech', 'ena', 'epd', 'epi', 'egi', 'ipv4', 'ipv6', 'ispMobile', 'ispUnicom', 'ispTelecom', 'jk', 'optimizerAuto', 'optimizerCustomPref', 'optimizerUseCidr', 'countryNodes', 'countryViaProxy', 'urEnabled', 'enzonicEnabled', 'route64Enabled'].forEach(键 => {
     快照[键] = 归一配置开关(快照[键], 是否开启值(配置默认值[键]));
   });
   const 出口值 = String(快照.eg ?? '').trim().toLowerCase();
@@ -361,6 +369,8 @@ function 获取环境配置快照(环境值 = {}) {
     urUsProxyPort: ['urUsProxyPort', 'URUSPROXYPORT', 'UR_US_PROXY_PORT'],
     enzonicEnabled: ['enzonicEnabled', 'ENZONICENABLED', 'ENZONIC_ENABLED'],
     enzonicSubUrl: ['enzonicSubUrl', 'ENZONICSUBURL', 'ENZONIC_SUB_URL'],
+    route64Enabled: ['route64Enabled', 'ROUTE64ENABLED', 'ROUTE64_ENABLED'],
+    route64PrivateKey: ['route64PrivateKey', 'ROUTE64PRIVATEKEY', 'ROUTE64_PRIVATE_KEY'],
     subMode: ['subMode', 'SUB_MODE'],
     warpConf: ['warpConf', 'WARP_CONF'],
     warpEps: ['warpEps', 'WARP_EPS'],
@@ -893,12 +903,15 @@ function 生成值值589(链接列表588, 本地值587 = {}) {
   // 时主力组必须存在（rg/UR 全缺席也发组）。未拉到时主力成员逐字不变。
   const Enzonic节点586 = 本轮Enzonic节点?.lines?.length ? 本轮Enzonic节点 : null;
   if (Enzonic节点586) 主力成员584.push(ENZONIC_AUTO_GROUP);
+  // Route64 备用（纯 IPv6 WG）：单节点挂主力尾部（Enzonic自动 之后）。
+  if (Route64节点) 主力成员584.push(ROUTE64_NODE_NAME);
   const 主力成员行 = 主力成员584.map(名称 => `      - ${处理本地值622(名称)}`).join('\n');
   const 域名系统值582 = 自定义域名系统 || 'https://223.5.5.5/dns-query';
   const 头部581 = ['mixed-port: 7890', 'allow-lan: true', 'mode: rule', 'log-level: info', 'ipv6: true', 'external-controller: 127.0.0.1:9090', 'unified-delay: true', 'tcp-concurrent: true', 'geodata-mode: true', 'geo-auto-update: true', 'geo-update-interval: 24', 'geox-url:', '  geoip: "https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat"', '  geosite: "https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat"', '  mmdb: "https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/country.mmdb"', '  asn: "https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/GeoLite2-ASN.mmdb"', 'sniffer:', '  enable: true', '  force-dns-mapping: true', '  parse-pure-ip: true', '  sniff:', '    HTTP:', '      ports: [80, 8080-8880]', '      override-destination: true', '    TLS:', '      ports: [443, 8443]', '    QUIC:', '      ports: [443, 8443]', 'dns:', '  enable: true', '  listen: 0.0.0.0:1053', '  ipv6: true', '  enhanced-mode: fake-ip', '  fake-ip-range: 198.18.0.1/16', '  fake-ip-filter:', '    - "*.lan"', '    - "+.local"', '    - "+.market.xiaomi.com"', '    - "+.msftconnecttest.com"', '    - "+.msftncsi.com"', '    - "localhost.ptlogin2.qq.com"', '    - "+.srv.nintendo.net"', '    - "+.stun.playstation.net"', '    - "+.xboxlive.com"', '  default-nameserver:', '    - 223.5.5.5', '    - 119.29.29.29', '  nameserver:', `    - ${域名系统值582}`, '    - https://119.29.29.29/dns-query', '  fallback:', '    - https://1.1.1.1/dns-query', '    - https://8.8.8.8/dns-query', '  fallback-filter:', '    geoip: true', '    geoip-code: CN', '    ipcidr:', '      - 240.0.0.0/4', ''];
   const 值值580 = ['proxies:'];
   for (const 数量值579 of 节点列表586) 值值580.push(构建值节点行(数量值579));
   if (Enzonic节点586) 值值580.push(...Enzonic节点586.lines);
+  if (Route64节点) 值值580.push(Route64节点.clashLine);
   const 节点仅 = 名称列表584.length ? 名称列表584.map(数量值578 => `      - ${处理本地值622(数量值578)}`).join('\n') : '      - DIRECT';
   const 值值577 = [解码64('cHJveHktZ3JvdXBzOg=='), ...(主力成员584.length ? ['  - name: "⭐ 主力"', '    type: select', '    proxies:', 主力成员行] : []), '  - name: "🚀 节点选择"', '    type: select', '    proxies:', ...(主力成员584.length ? ['      - "⭐ 主力"'] : []), '      - "♻️ 自动选择"', '      - "🎯 全球直连"', 节点仅, '  - name: "♻️ 自动选择"', '    type: url-test', '    url: https://www.gstatic.com/generate_204', '    interval: 1800', '    tolerance: 50', '    lazy: true', '    proxies:', 节点仅, ...(Enzonic节点586 ? ['  - name: "' + ENZONIC_AUTO_GROUP + '"', '    type: url-test', '    url: https://www.gstatic.com/generate_204', '    interval: 1800', '    tolerance: 50', '    lazy: true', '    proxies:', Enzonic节点586.names.map(名称 => `      - ${处理本地值622(名称)}`).join('\n')] : []), '  - name: "🌍 国外媒体"', '    type: select', '    proxies:', 处理值选择值(名称列表584), '  - name: "📺 哔哩哔哩"', '    type: select', '    proxies:', 处理值选择值(名称列表584, {
     directFirst: true
@@ -926,7 +939,7 @@ function 生成值值数据对象(链接列表) {
   if (托管代理节点sb) 已解析节点.push(托管代理节点sb);
   // singbox 无 ⭐ 主力组：Enzonic 自动组进主 selector（见 singbox.mjs）。
   const Enzonic节点sb = 本轮Enzonic节点?.outbounds?.length ? 本轮Enzonic节点 : null;
-  return JSON.stringify(buildSingboxConfig(已解析节点, { dns: 自定义域名系统, enzonic: Enzonic节点sb }), null, 2);
+  return JSON.stringify(buildSingboxConfig(已解析节点, { dns: 自定义域名系统, enzonic: Enzonic节点sb, route64: Route64节点 }), null, 2);
 }
 
 const 值基础 = 解码64('aHR0cHM6Ly9mYXN0bHkuanNkZWxpdnIubmV0L2doL0FDTDRTU1IvQUNMNFNTUkBtYXN0ZXIvQ2xhc2g=');
@@ -1349,6 +1362,7 @@ async function 生成家宽链式值(链接列表) {
   // 不进 🟡 CF直连（前置名称不含 Enzonic）、⚪ 只经主力可达。
   const Enzonic节点vg = 本轮Enzonic节点?.lines?.length ? 本轮Enzonic节点 : null;
   if (Enzonic节点vg) 主力成员.push(ENZONIC_AUTO_GROUP);
+  if (Route64节点) 主力成员.push(ROUTE64_NODE_NAME);
   const 域名系统 = 自定义域名系统 || 'https://223.5.5.5/dns-query';
   const { 节点列表, 证书 } = await 获取家宽节点();
   const 国家计数 = {};
@@ -1381,6 +1395,7 @@ async function 生成家宽链式值(链接列表) {
   const 节点段 = ['proxies:'];
   for (const 项 of 前置节点) 节点段.push(构建值节点行(项));
   if (Enzonic节点vg) 节点段.push(...Enzonic节点vg.lines);
+  if (Route64节点) 节点段.push(Route64节点.clashLine);
   家宽项.forEach((节点, 下标) => {
     const 行 = [
       '  - name: "' + 节点.名称 + '"',
@@ -2175,6 +2190,11 @@ async function 处理订阅值(请求241, 用户240 = null) {
       enzonicSubUrlLabel: 'Enzonic 订阅链接（enzonicSubUrl）',
       enzonicHint: '开启后渲染订阅时拉取 Enzonic 订阅（欧洲/北美各 Reality/Hysteria2/Trojan 共 6 节点），以「♻️ Enzonic自动」组挂在 ⭐ 主力组尾部（sing-box 进主 selector）；拉取失败自动省略该组、不影响订阅。链接等同密码，只存配置、勿外传。',
       enzonicUnsupported: '当前内核不支持 Enzonic 字段，请先更新配套内核。',
+      route64Title: 'Route64 备用节点 (route64Enabled)',
+      route64Enable: '启用 Route64 东京 WireGuard 节点',
+      route64PrivateKeyLabel: 'WireGuard 私钥（route64PrivateKey）',
+      route64Hint: '开启后「🇯🇵 Route64东京-WG」单节点挂 ⭐ 主力组尾部（sing-box 进主 selector）；纯 IPv6 固定出口，纯 IPv4 站点走不了。私钥等同密码，只存配置、勿外传。',
+      route64Unsupported: '当前内核不支持 Route64 字段，请先更新配套内核。',
       latencyTestHint: '检测可用性；延迟按面板服务器位置测得。',
       optFilterTitle: '优选IP筛选设置',
       optIpVersion: 'IP版本选择',
@@ -2386,6 +2406,11 @@ en: {
       enzonicSubUrlLabel: 'Enzonic subscription URL (enzonicSubUrl)',
       enzonicHint: 'When enabled, subscription rendering fetches the Enzonic subscription (Europe/North America, Reality/Hysteria2/Trojan, 6 nodes) and hangs it as the "♻️ Enzonic自动" group at the end of ⭐ 主力 (main selector on sing-box); fetch failures simply omit the group. The URL is a credential: keep it in config only.',
       enzonicUnsupported: 'The current core does not support the Enzonic fields. Please update the matching core first.',
+      route64Title: 'Route64 backup node (route64Enabled)',
+      route64Enable: 'Enable Route64 Tokyo WireGuard node',
+      route64PrivateKeyLabel: 'WireGuard private key (route64PrivateKey)',
+      route64Hint: 'When enabled, the single "🇯🇵 Route64东京-WG" node hangs at the end of ⭐ 主力 (main selector on sing-box); IPv6-only fixed exit, IPv4-only sites will not work. The private key is a credential: keep it in config only.',
+      route64Unsupported: 'The current core does not support the Route64 fields. Please update the matching core first.',
       latencyTestHint: 'Checks availability; latency is measured from the panel server location.',
       optFilterTitle: 'Preferred IP Filter Settings',
       optIpVersion: 'IP Version',
@@ -2848,6 +2873,18 @@ en: {
                                     <input type="text" id="enzonicSubUrl" aria-describedby="enzonicHint" ${supportsEnzonic ? '' : 'disabled'} placeholder="https://proxy.enzonic.com/sub/..." style="width: 100%; padding: 10px; background: rgba(0, 0, 0, 0.8); border: 1px solid #00f0ff; color: #00f0ff; font-family: 'Courier New', monospace; font-size: 13px;">
                                 </div>
                                     <small id="enzonicHint" style="color: #7aa9c4; font-size: 0.85rem; display: block; margin-top: 10px;">${supportsEnzonic ? 翻译值.enzonicHint : 翻译值.enzonicUnsupported}</small>
+                                <div style="margin-top: 15px; margin-bottom: 10px;">
+                                    <label style="display: block; margin-bottom: 8px; color: #00f0ff; font-weight: bold;">${翻译值.route64Title}</label>
+                                    <label style="display: inline-flex; align-items: center; cursor: pointer; color: #00f0ff;">
+                                        <input type="checkbox" id="route64Enabled" aria-describedby="route64Hint" ${supportsRoute64 ? '' : 'disabled'} style="margin-right: 8px; width: 18px; height: 18px; cursor: pointer;">
+                                            <span style="font-size: 1.1rem;">${翻译值.route64Enable}</span>
+                                    </label>
+                                </div>
+                                <div style="margin-bottom: 10px;">
+                                    <label style="display: block; margin-bottom: 8px; color: #00f0ff; font-size: 0.95rem;">${翻译值.route64PrivateKeyLabel}</label>
+                                    <input type="password" id="route64PrivateKey" aria-describedby="route64Hint" ${supportsRoute64 ? '' : 'disabled'} autocomplete="off" style="width: 100%; padding: 10px; background: rgba(0, 0, 0, 0.8); border: 1px solid #00f0ff; color: #00f0ff; font-family: 'Courier New', monospace; font-size: 13px;">
+                                </div>
+                                    <small id="route64Hint" style="color: #7aa9c4; font-size: 0.85rem; display: block; margin-top: 10px;">${supportsRoute64 ? 翻译值.route64Hint : 翻译值.route64Unsupported}</small>
                             </div>
                         </div>
 
@@ -3834,6 +3871,8 @@ function 应用配置到界面(配置) {
   写入字段值('urCaHost', 配置.urCaHost);
   写入开关值('enzonicEnabled', 配置.enzonicEnabled, false);
   写入字段值('enzonicSubUrl', 配置.enzonicSubUrl);
+  写入开关值('route64Enabled', 配置.route64Enabled, false);
+  写入字段值('route64PrivateKey', 配置.route64PrivateKey);
   写入字段值('socksConfig', 配置.s);
   写入字段值('customHomepage', 配置.homepage);
   写入字段值('apiEnabled', 配置.ae);
@@ -3873,6 +3912,8 @@ function 收集界面配置() {
     urCaHost: 读取字段值('urCaHost'),
     enzonicEnabled: 读取开关值('enzonicEnabled', false),
     enzonicSubUrl: 读取字段值('enzonicSubUrl'),
+    route64Enabled: 读取开关值('route64Enabled', false),
+    route64PrivateKey: 读取字段值('route64PrivateKey'),
     s: 读取字段值('socksConfig'),
     homepage: 读取字段值('customHomepage'),
     scu: 读取字段值('scu'),
@@ -3900,6 +3941,7 @@ function 收集界面配置() {
   if (document.getElementById('countryViaProxy')?.disabled) { delete 配置.countryViaProxy; delete 配置.countryEntryDomain; }
   if (document.getElementById('urEnabled')?.disabled) { delete 配置.urEnabled; delete 配置.urUuid; delete 配置.urDeHost; delete 配置.urCaHost; }
   if (document.getElementById('enzonicEnabled')?.disabled) { delete 配置.enzonicEnabled; delete 配置.enzonicSubUrl; }
+  if (document.getElementById('route64Enabled')?.disabled) { delete 配置.route64Enabled; delete 配置.route64PrivateKey; }
   if (配置.ev === 'no' && 配置.et === 'no' && 配置.ex === 'no') {
     配置.ev = 'yes';
     写入开关值('ev', 'yes', true);
@@ -4047,6 +4089,7 @@ async function 重置全部配置() {
           ...(document.getElementById('countryViaProxy')?.disabled ? {} : { countryViaProxy: '', countryEntryDomain: '' }),
           ...(document.getElementById('urEnabled')?.disabled ? {} : { urEnabled: '', urUuid: '', urDeHost: '', urCaHost: '' }),
           ...(document.getElementById('enzonicEnabled')?.disabled ? {} : { enzonicEnabled: '', enzonicSubUrl: '' }),
+          ...(document.getElementById('route64Enabled')?.disabled ? {} : { route64Enabled: '', route64PrivateKey: '' }),
           wk: '',
           d: '',
           p: '',
@@ -5699,6 +5742,7 @@ function 更新配置值() {
   UR托管代理端口 = parseInt(有效配置.urUsProxyPort) || 7143;
   Enzonic已开启 = 有效配置.enzonicEnabled === 'yes';
   Enzonic订阅网址 = String(有效配置.enzonicSubUrl || '').trim();
+  Route64节点 = resolveRoute64Node(有效配置);
   启用优选地址 = 有效配置.epi === 'yes';
   启用仓库优选 = 有效配置.egi === 'yes';
   启用原生地址 = 有效配置.ena === 'yes';
