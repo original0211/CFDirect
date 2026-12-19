@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { createSubscriptionEngine } from '../engine.mjs';
-import { ROUTE64_NODE_NAME, resolveRoute64Node } from '../route64.mjs';
+import { ROUTE64_GROUP_NAME, ROUTE64_NODE_NAME, ROUTE64_PROBE_URL, resolveRoute64Node } from '../route64.mjs';
 
 const UUID = '351c9981-04b6-4103-aa4b-864aa9c91469';
 const BASE = { ae: 'yes', epd: 'no', epi: 'yes', egi: 'no', ena: 'no', ev: 'yes', jk: 'yes', yx: '104.16.1.1:443#手填节点' };
@@ -58,6 +58,9 @@ test('resolveRoute64Node：关闭/无钥/坏钥 null，开启产出三件', () =
   assert.equal(node.name, ROUTE64_NODE_NAME);
   assert.match(node.clashLine, /type: wireguard, server: 84\.75\.178\.7, port: 23713/);
   assert.match(node.clashLine, /allowed-ips: \["::\/0"\], udp: true, mtu: 1420, persistent-keepalive: 15/);
+  // 本地 IPv6 地址须填 ipv6: 字段（mihomo WG 文档：ip=IPv4、ipv6=IPv6）
+  assert.match(node.clashLine, /ipv6: "2a11:6c7:f49:e4c::2"/);
+  assert.ok(!/, ip: /.test(node.clashLine));
   assert.equal(node.singboxEndpoint.type, 'wireguard');
   assert.deepEqual(node.singboxEndpoint.address, ['2a11:6c7:f49:e4c::2/64']);
   assert.equal(node.singboxEndpoint.peers[0].port, 23713);
@@ -71,7 +74,8 @@ test('clash：开启含节点且主力尾部；关闭逐字不变', async () => 
     assert.ok(!off.includes('Route64'));
     assert.ok(on.includes('type: wireguard'));
     const members = 主力成员(on);
-    assert.equal(members[members.length - 1], ROUTE64_NODE_NAME);
+    assert.equal(members[members.length - 1], ROUTE64_GROUP_NAME);
+    assert.ok(on.includes('url: ' + ROUTE64_PROBE_URL));
     const noKey = await sub({ ...BASE, route64Enabled: 'yes' }, 'clash');
     assert.equal(noKey, off);
   });
@@ -84,7 +88,9 @@ test('vg：开启含节点且主力尾部；关闭逐字不变', async () => {
     assert.ok(!off.includes('Route64'));
     assert.ok(on.includes('type: wireguard'));
     const members = 主力成员(on);
-    assert.equal(members[members.length - 1], ROUTE64_NODE_NAME);
+    // 主力尾部挂 IPv6 探针组而非裸节点（纯 IPv6 节点默认探针必超时）
+    assert.equal(members[members.length - 1], ROUTE64_GROUP_NAME);
+    assert.ok(on.includes('url: ' + ROUTE64_PROBE_URL));
     const noKey = await sub({ ...BASE, route64Enabled: 'yes', route64PrivateKey: '' }, 'vg');
     assert.equal(noKey, off);
   });

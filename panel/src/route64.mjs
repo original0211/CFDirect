@@ -4,6 +4,13 @@
 // 只从配置 route64PrivateKey 读，代码不内置真实值。fail-open：未开启/
 // 私钥空/格式非法一律返回 null，订阅照常生成、只是没有该节点。
 export const ROUTE64_NODE_NAME = '🇯🇵 Route64东京-WG';
+// 纯 IPv6 节点单独成组：组探针用 IPv6 可达地址（ipv6.google.com 只解析
+// AAAA，2026-12-19 curl -6 实测 generate_204 返回 204），否则客户端默认
+// 探针 www.gstatic.com 解析出 IPv4 经隧道必超时、节点被标死。主力组挂
+// 该组而非裸节点。mihomo ip-version 只影响节点 server 域名解析（官方
+// 文档 config/proxies），server 是 IP 字面量时不适用，故不用。
+export const ROUTE64_GROUP_NAME = '🇯🇵 Route64东京';
+export const ROUTE64_PROBE_URL = 'https://ipv6.google.com/generate_204';
 
 const ROUTE64_SERVER = '84.75.178.7';
 const ROUTE64_PORT = 23713;
@@ -25,7 +32,7 @@ export function resolveRoute64Node(config = {}) {
     clashLine: '  - {name: ' + JSON.stringify(ROUTE64_NODE_NAME)
       + ', type: wireguard, server: ' + ROUTE64_SERVER
       + ', port: ' + ROUTE64_PORT
-      + ', ip: ' + JSON.stringify(ROUTE64_ADDRESS.split('/')[0])
+      + ', ipv6: ' + JSON.stringify(ROUTE64_ADDRESS.split('/')[0])
       + ', private-key: ' + JSON.stringify(privateKey)
       + ', public-key: ' + JSON.stringify(ROUTE64_PUBLIC_KEY)
       + ', allowed-ips: ["::/0"], udp: true, mtu: ' + ROUTE64_MTU

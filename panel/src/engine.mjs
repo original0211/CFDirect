@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
 import { buildSingboxConfig, normalizeNodeNames } from './singbox.mjs';
 import { ENZONIC_AUTO_GROUP, resolveEnzonicNodes } from './enzonic.mjs';
-import { ROUTE64_NODE_NAME, resolveRoute64Node } from './route64.mjs';
+import { ROUTE64_GROUP_NAME, ROUTE64_NODE_NAME, ROUTE64_PROBE_URL, resolveRoute64Node } from './route64.mjs';
 export function createSubscriptionEngine(config, uuid) {
 const 基础64文本解码器 = new TextDecoder();
 
@@ -903,8 +903,8 @@ function 生成值值589(链接列表588, 本地值587 = {}) {
   // 时主力组必须存在（rg/UR 全缺席也发组）。未拉到时主力成员逐字不变。
   const Enzonic节点586 = 本轮Enzonic节点?.lines?.length ? 本轮Enzonic节点 : null;
   if (Enzonic节点586) 主力成员584.push(ENZONIC_AUTO_GROUP);
-  // Route64 备用（纯 IPv6 WG）：单节点挂主力尾部（Enzonic自动 之后）。
-  if (Route64节点) 主力成员584.push(ROUTE64_NODE_NAME);
+  // Route64 备用（纯 IPv6 WG）：IPv6 探针组挂主力尾部（Enzonic自动 之后）。
+  if (Route64节点) 主力成员584.push(ROUTE64_GROUP_NAME);
   const 主力成员行 = 主力成员584.map(名称 => `      - ${处理本地值622(名称)}`).join('\n');
   const 域名系统值582 = 自定义域名系统 || 'https://223.5.5.5/dns-query';
   const 头部581 = ['mixed-port: 7890', 'allow-lan: true', 'mode: rule', 'log-level: info', 'ipv6: true', 'external-controller: 127.0.0.1:9090', 'unified-delay: true', 'tcp-concurrent: true', 'geodata-mode: true', 'geo-auto-update: true', 'geo-update-interval: 24', 'geox-url:', '  geoip: "https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat"', '  geosite: "https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat"', '  mmdb: "https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/country.mmdb"', '  asn: "https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/GeoLite2-ASN.mmdb"', 'sniffer:', '  enable: true', '  force-dns-mapping: true', '  parse-pure-ip: true', '  sniff:', '    HTTP:', '      ports: [80, 8080-8880]', '      override-destination: true', '    TLS:', '      ports: [443, 8443]', '    QUIC:', '      ports: [443, 8443]', 'dns:', '  enable: true', '  listen: 0.0.0.0:1053', '  ipv6: true', '  enhanced-mode: fake-ip', '  fake-ip-range: 198.18.0.1/16', '  fake-ip-filter:', '    - "*.lan"', '    - "+.local"', '    - "+.market.xiaomi.com"', '    - "+.msftconnecttest.com"', '    - "+.msftncsi.com"', '    - "localhost.ptlogin2.qq.com"', '    - "+.srv.nintendo.net"', '    - "+.stun.playstation.net"', '    - "+.xboxlive.com"', '  default-nameserver:', '    - 223.5.5.5', '    - 119.29.29.29', '  nameserver:', `    - ${域名系统值582}`, '    - https://119.29.29.29/dns-query', '  fallback:', '    - https://1.1.1.1/dns-query', '    - https://8.8.8.8/dns-query', '  fallback-filter:', '    geoip: true', '    geoip-code: CN', '    ipcidr:', '      - 240.0.0.0/4', ''];
@@ -913,7 +913,7 @@ function 生成值值589(链接列表588, 本地值587 = {}) {
   if (Enzonic节点586) 值值580.push(...Enzonic节点586.lines);
   if (Route64节点) 值值580.push(Route64节点.clashLine);
   const 节点仅 = 名称列表584.length ? 名称列表584.map(数量值578 => `      - ${处理本地值622(数量值578)}`).join('\n') : '      - DIRECT';
-  const 值值577 = [解码64('cHJveHktZ3JvdXBzOg=='), ...(主力成员584.length ? ['  - name: "⭐ 主力"', '    type: select', '    proxies:', 主力成员行] : []), '  - name: "🚀 节点选择"', '    type: select', '    proxies:', ...(主力成员584.length ? ['      - "⭐ 主力"'] : []), '      - "♻️ 自动选择"', '      - "🎯 全球直连"', 节点仅, '  - name: "♻️ 自动选择"', '    type: url-test', '    url: https://www.gstatic.com/generate_204', '    interval: 1800', '    tolerance: 50', '    lazy: true', '    proxies:', 节点仅, ...(Enzonic节点586 ? ['  - name: "' + ENZONIC_AUTO_GROUP + '"', '    type: url-test', '    url: https://www.gstatic.com/generate_204', '    interval: 1800', '    tolerance: 50', '    lazy: true', '    proxies:', Enzonic节点586.names.map(名称 => `      - ${处理本地值622(名称)}`).join('\n')] : []), '  - name: "🌍 国外媒体"', '    type: select', '    proxies:', 处理值选择值(名称列表584), '  - name: "📺 哔哩哔哩"', '    type: select', '    proxies:', 处理值选择值(名称列表584, {
+  const 值值577 = [解码64('cHJveHktZ3JvdXBzOg=='), ...(主力成员584.length ? ['  - name: "⭐ 主力"', '    type: select', '    proxies:', 主力成员行] : []), '  - name: "🚀 节点选择"', '    type: select', '    proxies:', ...(主力成员584.length ? ['      - "⭐ 主力"'] : []), '      - "♻️ 自动选择"', '      - "🎯 全球直连"', 节点仅, '  - name: "♻️ 自动选择"', '    type: url-test', '    url: https://www.gstatic.com/generate_204', '    interval: 1800', '    tolerance: 50', '    lazy: true', '    proxies:', 节点仅, ...(Enzonic节点586 ? ['  - name: "' + ENZONIC_AUTO_GROUP + '"', '    type: url-test', '    url: https://www.gstatic.com/generate_204', '    interval: 1800', '    tolerance: 50', '    lazy: true', '    proxies:', Enzonic节点586.names.map(名称 => `      - ${处理本地值622(名称)}`).join('\n')] : []), ...(Route64节点 ? ['  - name: "' + ROUTE64_GROUP_NAME + '"', '    type: url-test', '    url: ' + ROUTE64_PROBE_URL, '    interval: 1800', '    tolerance: 50', '    lazy: true', '    proxies:', '      - ' + 处理本地值622(ROUTE64_NODE_NAME)] : []), '  - name: "🌍 国外媒体"', '    type: select', '    proxies:', 处理值选择值(名称列表584), '  - name: "📺 哔哩哔哩"', '    type: select', '    proxies:', 处理值选择值(名称列表584, {
     directFirst: true
   }), '  - name: "📹 油管视频"', '    type: select', '    proxies:', 处理值选择值(名称列表584, {
     extraGroups: ['🌍 国外媒体']
@@ -1362,7 +1362,7 @@ async function 生成家宽链式值(链接列表) {
   // 不进 🟡 CF直连（前置名称不含 Enzonic）、⚪ 只经主力可达。
   const Enzonic节点vg = 本轮Enzonic节点?.lines?.length ? 本轮Enzonic节点 : null;
   if (Enzonic节点vg) 主力成员.push(ENZONIC_AUTO_GROUP);
-  if (Route64节点) 主力成员.push(ROUTE64_NODE_NAME);
+  if (Route64节点) 主力成员.push(ROUTE64_GROUP_NAME);
   const 域名系统 = 自定义域名系统 || 'https://223.5.5.5/dns-query';
   const { 节点列表, 证书 } = await 获取家宽节点();
   const 国家计数 = {};
@@ -1448,6 +1448,11 @@ async function 生成家宽链式值(链接列表) {
     分组段.push('  - name: "' + ENZONIC_AUTO_GROUP + '"', '    type: url-test',
       '    url: https://www.gstatic.com/generate_204', '    interval: 1800', '    tolerance: 50', '    lazy: true',
       '    proxies:', 列出(Enzonic节点vg.names));
+  }
+  if (Route64节点) {
+    分组段.push('  - name: "' + ROUTE64_GROUP_NAME + '"', '    type: url-test',
+      '    url: ' + ROUTE64_PROBE_URL, '    interval: 1800', '    tolerance: 50', '    lazy: true',
+      '    proxies:', 列出([ROUTE64_NODE_NAME]));
   }
   // 全量几十个节点，测一轮就是几十次握手，间隔取 600 平衡新鲜与开销、用到才测
   分组段.push('  - name: "' + 家宽自动 + '"', '    type: fallback',
