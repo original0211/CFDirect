@@ -6,11 +6,12 @@ const autoTag = '♻️ 自动选择';
 // Enzonic 备用自动组（与 enzonic.mjs 的 ENZONIC_AUTO_GROUP 同名；此处不
 // import enzonic.mjs，避免 singbox 构建链多带拉取逻辑）。
 const enzonicAutoTag = '♻️ Enzonic自动';
+const enzonicRelayTag = '♻️ Enzonic中转';
 // Route64 备用节点名（与 route64.mjs 的 ROUTE64_NODE_NAME 同名）。
 const route64Tag = '🇯🇵 Route64东京-WG';
 const route64RelayTag = '🇯🇵 Route64东京·中转';
 const serviceGroups = ['🌍 国外媒体', '📲 电报信息', '🌐 谷歌服务', '🤖 OpenAI', 'Ⓜ️ 微软服务', '🍎 苹果服务', '📺 哔哩哔哩', '📹 油管视频', '🎬 奈飞视频', '🎯 全球直连', '🐟 漏网之鱼'];
-const reservedTags = ['select', 'direct', autoTag, enzonicAutoTag, route64Tag, route64RelayTag, '🚀 节点选择', '🛑 全球拦截', '🍃 应用净化', ...serviceGroups];
+const reservedTags = ['select', 'direct', autoTag, enzonicAutoTag, enzonicRelayTag, route64Tag, route64RelayTag, '🚀 节点选择', '🛑 全球拦截', '🍃 应用净化', ...serviceGroups];
 let snapshot;
 
 function inlineRuleSets() {
@@ -121,7 +122,7 @@ export function buildSingboxConfig(parsedNodes, options = {}) {
   // Route64 备用（options.route64 = route64.mjs 节点对象）：WireGuard 走
   // endpoints[]，tag 进主 selector（Enzonic自动 之后）。缺席时逐字不变。
   const route64 = options.route64?.singboxEndpoint ? options.route64 : null;
-  // 中转 endpoint（detour=Enzonic自动）仅 Enzonic 在场时发，缺席逐字不变。
+  // 中转 endpoint（detour=Enzonic中转，仅 Trojan 成员）仅 Enzonic 在场时发。
   const route64Relay = route64 && enzonic && options.route64.relaySingboxEndpoint ? options.route64.relaySingboxEndpoint : null;
   const bootstrapDomains = [...new Set([...nodes.flatMap(node => [node.server, node.sni, node.host]), ...(enzonic ? enzonic.outbounds.map(outbound => outbound.server) : []), dns.server].map(hostname).filter(value => value && !isIP(value)))];
   const preferred = names.length ? autoTag : 'direct';
@@ -159,6 +160,7 @@ export function buildSingboxConfig(parsedNodes, options = {}) {
       { type: 'selector', tag: 'select', outbounds: choices, default: preferred },
       ...(names.length ? [{ type: 'urltest', tag: autoTag, outbounds: names, url: 'https://www.gstatic.com/generate_204', interval: '30m', tolerance: 50, idle_timeout: '30m', interrupt_exist_connections: false }] : []),
       ...(enzonic ? [{ type: 'urltest', tag: enzonicAutoTag, outbounds: enzonicNames, url: 'https://www.gstatic.com/generate_204', interval: '30m', tolerance: 50, idle_timeout: '30m', interrupt_exist_connections: false }] : []),
+      ...(route64Relay ? [{ type: 'urltest', tag: enzonicRelayTag, outbounds: enzonicNames.filter(名称 => 名称.includes('Trojan')), url: 'https://www.gstatic.com/generate_204', interval: '30m', tolerance: 50, idle_timeout: '30m', interrupt_exist_connections: false }] : []),
       ...groups,
       ...nodes.map(nodeOutbound),
       ...(enzonic ? enzonic.outbounds : []),

@@ -11,14 +11,16 @@ export const ROUTE64_NODE_NAME = '🇯🇵 Route64东京-WG';
 // 文档 config/proxies），server 是 IP 字面量时不适用，故不用。
 export const ROUTE64_GROUP_NAME = '🇯🇵 Route64东京';
 // 中转变体（2026-12-19 Brody 国内直连 UDP 打不开后加）：同参数 WG 节点
-// 加 dialer-proxy 指向 ♻️ Enzonic自动 组，WG 的 UDP 经 Enzonic 节点
-// （Hy2/Reality/Trojan 均可承载 UDP）转发到东京 endpoint。mihomo 官方
-// WG 文档列 dialer-proxy 且可填 proxy-group；源码 wgSingDialer.ListenPacket
-// 经 proxydialer 走代理 ListenPacket（UDP）。sing-box endpoint 同理用
-// detour 指向 Enzonic 自动组 tag。仅 Enzonic 本轮在场时渲染（engine/
-// singbox 门控），缺席则不发、输出逐字不变。
+// 加 dialer-proxy 指向 ♻️ Enzonic中转 组（仅 Enzonic Trojan 成员），WG
+// 的 UDP 经 Trojan 转发到东京 endpoint。2026-12-19 VPS mihomo 1.19.35
+// 实测：dialer 指向 ♻️ Enzonic自动（url-test 选中 Reality）握手 EOF、
+// 直填 Hy2 握手无响应、VLESS-WS 超时，唯 Trojan 承载通（欧洲 2765ms、
+// Trojan 组 2940ms、经中转 YouTube 200）——故中转组只收 Trojan。
+// mihomo 官方 WG 文档列 dialer-proxy 且可填 proxy-group。sing-box
+// endpoint 同理 detour 指向 ♻️ Enzonic中转 urltest。仅 Enzonic 本轮
+// 在场时渲染（engine/singbox 门控），缺席则不发、输出逐字不变。
 export const ROUTE64_RELAY_NODE_NAME = '🇯🇵 Route64东京·中转';
-export const ROUTE64_RELAY_VIA = '♻️ Enzonic自动';
+export const ROUTE64_RELAY_VIA = '♻️ Enzonic中转';
 export const ROUTE64_PROBE_URL = 'https://ipv6.google.com/generate_204';
 
 const ROUTE64_SERVER = '84.75.178.7';

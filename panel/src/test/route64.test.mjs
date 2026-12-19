@@ -114,12 +114,14 @@ test('singbox：开启含 endpoint 且进主 selector；关闭逐字不变', asy
 const ENZONIC_CLASH_FIXTURE = [
   'proxies:',
   '  - {name: "Europe 1 · Hysteria2", type: hysteria2, server: "eu1.example.invalid", port: 21401, password: "fakepassword", sni: "eu1.example.invalid", alpn: [h3]}',
+  '  - {name: "Europe 1 · Trojan", type: trojan, server: "eu1.example.invalid", port: 21402, password: "fakepassword", udp: true, sni: "eu1.example.invalid", alpn: [h2]}',
   'proxy-groups:',
   '  - {name: Enzonic, type: select, proxies: [Auto]}',
   ''
 ].join('\n');
 const ENZONIC_SINGBOX_FIXTURE = JSON.stringify({ outbounds: [
   { type: 'hysteria2', tag: 'Europe 1 · Hysteria2', server: 'eu1.example.invalid', server_port: 21401, password: 'fakepassword', tls: { enabled: true, server_name: 'eu1.example.invalid', alpn: ['h3'] } },
+  { type: 'trojan', tag: 'Europe 1 · Trojan', server: 'eu1.example.invalid', server_port: 21402, password: 'fakepassword', tls: { enabled: true, server_name: 'eu1.example.invalid', alpn: ['h2'] } },
   { type: 'direct', tag: 'direct' }
 ]});
 const BOTH_ON = { ...ON, enzonicEnabled: 'yes', enzonicSubUrl: 'https://proxy.example.invalid/sub/faketoken000' };
@@ -143,6 +145,9 @@ test('中转：Enzonic 在场时 clash/vg 组内双节点、singbox 双 endpoint
       assert.ok(on.includes(ROUTE64_RELAY_NODE_NAME), target);
       const 组段 = on.split('name: "' + ROUTE64_GROUP_NAME + '"')[1];
       assert.ok(组段.includes(ROUTE64_NODE_NAME) && 组段.includes(ROUTE64_RELAY_NODE_NAME), target);
+      // 中转组只收 Trojan（2026-12-19 VPS 实测 Reality/Hy2/WS 承载 WG 均失败）
+      const 中转段 = on.split('name: "' + ROUTE64_RELAY_VIA + '"')[1].split('name: "')[0];
+      assert.ok(中转段.includes('Trojan') && !中转段.includes('Hysteria2'), target);
     }
     const sb = JSON.parse(await sub(BOTH_ON, 'singbox'));
     assert.equal(sb.endpoints.length, 2);
@@ -150,6 +155,8 @@ test('中转：Enzonic 在场时 clash/vg 组内双节点、singbox 双 endpoint
     assert.equal(sb.endpoints[1].detour, ROUTE64_RELAY_VIA);
     const select = sb.outbounds.find(o => o.tag === 'select');
     assert.ok(select.outbounds.includes(ROUTE64_RELAY_NODE_NAME));
+    const 中转组 = sb.outbounds.find(o => o.tag === ROUTE64_RELAY_VIA);
+    assert.deepEqual(中转组.outbounds, ['🇫🇷 Enzonic欧洲·Trojan']);
   });
   // Enzonic 缺席：无中转节点（既有逐字不变断言覆盖关闭态）
   await 注入环境(async () => {

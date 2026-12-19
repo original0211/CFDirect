@@ -915,7 +915,7 @@ function 生成值值589(链接列表588, 本地值587 = {}) {
   // 中转变体仅 Enzonic 在场时发（dialer-proxy 指向 Enzonic自动 组）。
   if (Route64节点 && Enzonic节点586) 值值580.push(Route64节点.relayClashLine);
   const 节点仅 = 名称列表584.length ? 名称列表584.map(数量值578 => `      - ${处理本地值622(数量值578)}`).join('\n') : '      - DIRECT';
-  const 值值577 = [解码64('cHJveHktZ3JvdXBzOg=='), ...(主力成员584.length ? ['  - name: "⭐ 主力"', '    type: select', '    proxies:', 主力成员行] : []), '  - name: "🚀 节点选择"', '    type: select', '    proxies:', ...(主力成员584.length ? ['      - "⭐ 主力"'] : []), '      - "♻️ 自动选择"', '      - "🎯 全球直连"', 节点仅, '  - name: "♻️ 自动选择"', '    type: url-test', '    url: https://www.gstatic.com/generate_204', '    interval: 1800', '    tolerance: 50', '    lazy: true', '    proxies:', 节点仅, ...(Enzonic节点586 ? ['  - name: "' + ENZONIC_AUTO_GROUP + '"', '    type: url-test', '    url: https://www.gstatic.com/generate_204', '    interval: 1800', '    tolerance: 50', '    lazy: true', '    proxies:', Enzonic节点586.names.map(名称 => `      - ${处理本地值622(名称)}`).join('\n')] : []), ...(Route64节点 ? ['  - name: "' + ROUTE64_GROUP_NAME + '"', '    type: url-test', '    url: ' + ROUTE64_PROBE_URL, '    interval: 1800', '    tolerance: 50', '    lazy: true', '    proxies:', '      - ' + 处理本地值622(ROUTE64_NODE_NAME), ...(Enzonic节点586 ? ['      - ' + 处理本地值622(ROUTE64_RELAY_NODE_NAME)] : [])] : []), '  - name: "🌍 国外媒体"', '    type: select', '    proxies:', 处理值选择值(名称列表584), '  - name: "📺 哔哩哔哩"', '    type: select', '    proxies:', 处理值选择值(名称列表584, {
+  const 值值577 = [解码64('cHJveHktZ3JvdXBzOg=='), ...(主力成员584.length ? ['  - name: "⭐ 主力"', '    type: select', '    proxies:', 主力成员行] : []), '  - name: "🚀 节点选择"', '    type: select', '    proxies:', ...(主力成员584.length ? ['      - "⭐ 主力"'] : []), '      - "♻️ 自动选择"', '      - "🎯 全球直连"', 节点仅, '  - name: "♻️ 自动选择"', '    type: url-test', '    url: https://www.gstatic.com/generate_204', '    interval: 1800', '    tolerance: 50', '    lazy: true', '    proxies:', 节点仅, ...(Enzonic节点586 ? ['  - name: "' + ENZONIC_AUTO_GROUP + '"', '    type: url-test', '    url: https://www.gstatic.com/generate_204', '    interval: 1800', '    tolerance: 50', '    lazy: true', '    proxies:', Enzonic节点586.names.map(名称 => `      - ${处理本地值622(名称)}`).join('\n')] : []), ...(Route64节点 && Enzonic节点586 ? ['  - name: "♻️ Enzonic中转"', '    type: url-test', '    url: https://www.gstatic.com/generate_204', '    interval: 1800', '    tolerance: 50', '    lazy: true', '    proxies:', Enzonic节点586.names.filter(名称 => 名称.includes('Trojan')).map(名称 => `      - ${处理本地值622(名称)}`).join('\n')] : []), ...(Route64节点 ? ['  - name: "' + ROUTE64_GROUP_NAME + '"', '    type: url-test', '    url: ' + ROUTE64_PROBE_URL, '    interval: 1800', '    tolerance: 50', '    lazy: true', '    proxies:', '      - ' + 处理本地值622(ROUTE64_NODE_NAME), ...(Enzonic节点586 ? ['      - ' + 处理本地值622(ROUTE64_RELAY_NODE_NAME)] : [])] : []), '  - name: "🌍 国外媒体"', '    type: select', '    proxies:', 处理值选择值(名称列表584), '  - name: "📺 哔哩哔哩"', '    type: select', '    proxies:', 处理值选择值(名称列表584, {
     directFirst: true
   }), '  - name: "📹 油管视频"', '    type: select', '    proxies:', 处理值选择值(名称列表584, {
     extraGroups: ['🌍 国外媒体']
@@ -1451,6 +1451,11 @@ async function 生成家宽链式值(链接列表) {
     分组段.push('  - name: "' + ENZONIC_AUTO_GROUP + '"', '    type: url-test',
       '    url: https://www.gstatic.com/generate_204', '    interval: 1800', '    tolerance: 50', '    lazy: true',
       '    proxies:', 列出(Enzonic节点vg.names));
+  }
+  if (Route64节点 && Enzonic节点vg) {
+    分组段.push('  - name: "♻️ Enzonic中转"', '    type: url-test',
+      '    url: https://www.gstatic.com/generate_204', '    interval: 1800', '    tolerance: 50', '    lazy: true',
+      '    proxies:', 列出(Enzonic节点vg.names.filter(名称 => 名称.includes('Trojan'))));
   }
   if (Route64节点) {
     分组段.push('  - name: "' + ROUTE64_GROUP_NAME + '"', '    type: url-test',
