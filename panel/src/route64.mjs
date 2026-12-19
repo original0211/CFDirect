@@ -10,17 +10,17 @@ export const ROUTE64_NODE_NAME = '🇯🇵 Route64东京-WG';
 // 该组而非裸节点。mihomo ip-version 只影响节点 server 域名解析（官方
 // 文档 config/proxies），server 是 IP 字面量时不适用，故不用。
 export const ROUTE64_GROUP_NAME = '🇯🇵 Route64东京';
-// 中转变体（2026-12-19 Brody 国内直连 UDP 打不开后加）：同参数 WG 节点
-// 加 dialer-proxy 指向 ♻️ Enzonic中转 组（仅 Enzonic Trojan 成员），WG
-// 的 UDP 经 Trojan 转发到东京 endpoint。2026-12-19 VPS mihomo 1.19.35
-// 实测：dialer 指向 ♻️ Enzonic自动（url-test 选中 Reality）握手 EOF、
-// 直填 Hy2 握手无响应、VLESS-WS 超时，唯 Trojan 承载通（欧洲 2765ms、
-// Trojan 组 2940ms、经中转 YouTube 200）——故中转组只收 Trojan。
-// mihomo 官方 WG 文档列 dialer-proxy 且可填 proxy-group。sing-box
-// endpoint 同理 detour 指向 ♻️ Enzonic中转 urltest。仅 Enzonic 本轮
-// 在场时渲染（engine/singbox 门控），缺席则不发、输出逐字不变。
+// 中转变体（2026-12-19 二改）：Brody 国内直连东京 UDP 打不开；一改
+// dialer-proxy 经 Enzonic Trojan 链式拨号，官方 mihomo 1.19.35 VPS
+// 实测通，但 Vessel 内置 fork 报 read packet: read addr error。二改绕开
+// 链式拨号：法兰克福 VPS socat UDP 中继（43.131.39.104:23713 →
+// 84.75.178.7:23713，systemd route64-udp-relay），中转节点只是换
+// endpoint 的普通 WG 节点（roadwarrior 服务端学源地址，透明转发）。
+// VPS 回环经中继实测握手+YouTube 200（2026-12-19）。不再依赖 Enzonic
+// 在场，Route64 开启即发直连+中转双节点。
 export const ROUTE64_RELAY_NODE_NAME = '🇯🇵 Route64东京·中转';
-export const ROUTE64_RELAY_VIA = '♻️ Enzonic中转';
+export const ROUTE64_RELAY_SERVER = '43.131.39.104';
+export const ROUTE64_RELAY_PORT = 23713;
 export const ROUTE64_PROBE_URL = 'https://ipv6.google.com/generate_204';
 
 const ROUTE64_SERVER = '84.75.178.7';
@@ -38,29 +38,27 @@ export function resolveRoute64Node(config = {}) {
   if (!TRUTHY(config.route64Enabled)) return null;
   const privateKey = String(config.route64PrivateKey || '').trim();
   if (!KEY_PATTERN.test(privateKey)) return null;
-  const clashLine = name => '  - {name: ' + JSON.stringify(name)
-      + ', type: wireguard, server: ' + ROUTE64_SERVER
-      + ', port: ' + ROUTE64_PORT
+  const clashLine = (name, server, port) => '  - {name: ' + JSON.stringify(name)
+      + ', type: wireguard, server: ' + server
+      + ', port: ' + port
       + ', ipv6: ' + JSON.stringify(ROUTE64_ADDRESS.split('/')[0])
       + ', private-key: ' + JSON.stringify(privateKey)
       + ', public-key: ' + JSON.stringify(ROUTE64_PUBLIC_KEY)
       + ', allowed-ips: ["::/0"], udp: true, mtu: ' + ROUTE64_MTU
       + ', persistent-keepalive: ' + ROUTE64_KEEPALIVE
-      + (name === ROUTE64_RELAY_NODE_NAME ? ', dialer-proxy: ' + JSON.stringify(ROUTE64_RELAY_VIA) : '')
       + '}';
   // sing-box 现行 schema：WireGuard 是 endpoints[] 一员（非 outbound），
   // tag 进主 selector 即可选（官方文档 configuration/endpoint/wireguard）；
-  // endpoint 支持 detour 指向 outbound tag（中转版指向 Enzonic 自动组）。
-  const singboxEndpoint = (tag, detour) => ({
+  // 中转版仅 peer 地址换 VPS UDP 中继，无 detour。
+  const singboxEndpoint = (tag, server, port) => ({
     type: 'wireguard',
     tag,
-    ...(detour ? { detour } : {}),
     mtu: ROUTE64_MTU,
     address: [ROUTE64_ADDRESS],
     private_key: privateKey,
     peers: [{
-      address: ROUTE64_SERVER,
-      port: ROUTE64_PORT,
+      address: server,
+      port,
       public_key: ROUTE64_PUBLIC_KEY,
       allowed_ips: ['::/0'],
       persistent_keepalive_interval: ROUTE64_KEEPALIVE
@@ -69,9 +67,9 @@ export function resolveRoute64Node(config = {}) {
   return {
     name: ROUTE64_NODE_NAME,
     relayName: ROUTE64_RELAY_NODE_NAME,
-    clashLine: clashLine(ROUTE64_NODE_NAME),
-    relayClashLine: clashLine(ROUTE64_RELAY_NODE_NAME),
-    singboxEndpoint: singboxEndpoint(ROUTE64_NODE_NAME, null),
-    relaySingboxEndpoint: singboxEndpoint(ROUTE64_RELAY_NODE_NAME, ROUTE64_RELAY_VIA)
+    clashLine: clashLine(ROUTE64_NODE_NAME, ROUTE64_SERVER, ROUTE64_PORT),
+    relayClashLine: clashLine(ROUTE64_RELAY_NODE_NAME, ROUTE64_RELAY_SERVER, ROUTE64_RELAY_PORT),
+    singboxEndpoint: singboxEndpoint(ROUTE64_NODE_NAME, ROUTE64_SERVER, ROUTE64_PORT),
+    relaySingboxEndpoint: singboxEndpoint(ROUTE64_RELAY_NODE_NAME, ROUTE64_RELAY_SERVER, ROUTE64_RELAY_PORT)
   };
 }

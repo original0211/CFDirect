@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { createSubscriptionEngine } from '../engine.mjs';
-import { ROUTE64_GROUP_NAME, ROUTE64_NODE_NAME, ROUTE64_PROBE_URL, ROUTE64_RELAY_NODE_NAME, ROUTE64_RELAY_VIA, resolveRoute64Node } from '../route64.mjs';
+import { ROUTE64_GROUP_NAME, ROUTE64_NODE_NAME, ROUTE64_PROBE_URL, ROUTE64_RELAY_NODE_NAME, ROUTE64_RELAY_SERVER, resolveRoute64Node } from '../route64.mjs';
 
 const UUID = '351c9981-04b6-4103-aa4b-864aa9c91469';
 const BASE = { ae: 'yes', epd: 'no', epi: 'yes', egi: 'no', ena: 'no', ev: 'yes', jk: 'yes', yx: '104.16.1.1:443#手填节点' };
@@ -102,7 +102,7 @@ test('singbox：开启含 endpoint 且进主 selector；关闭逐字不变', asy
     const on = await sub(ON, 'singbox');
     assert.ok(!off.includes('Route64'));
     const parsed = JSON.parse(on);
-    assert.equal(parsed.endpoints.length, 1);
+    assert.equal(parsed.endpoints.length, 2);
     assert.equal(parsed.endpoints[0].tag, ROUTE64_NODE_NAME);
     const select = parsed.outbounds.find(o => o.tag === 'select');
     assert.ok(select.outbounds.includes(ROUTE64_NODE_NAME));
@@ -137,31 +137,23 @@ async function 注入Enzonic(fn) {
   try { return await 注入环境(fn); } finally { delete globalThis.__CFDIRECT_ENZONIC_DEPS__; }
 }
 
-test('中转：Enzonic 在场时 clash/vg 组内双节点、singbox 双 endpoint；缺席不发', async () => {
-  await 注入Enzonic(async () => {
+test('中转：VPS UDP 中继 endpoint 常发（不依赖 Enzonic）、无 dialer-proxy/detour', async () => {
+  await 注入环境(async () => {
     for (const target of ['clash', 'vg']) {
-      const on = await sub(BOTH_ON, target);
-      assert.ok(on.includes('dialer-proxy: "' + ROUTE64_RELAY_VIA + '"'), target);
+      const on = await sub(ON, target);
+      assert.ok(on.includes('server: ' + ROUTE64_RELAY_SERVER + ', port: 23713'), target);
       assert.ok(on.includes(ROUTE64_RELAY_NODE_NAME), target);
+      assert.ok(!on.split('\n').filter(l => l.includes('Route64')).some(l => l.includes('dialer-proxy')), target);
+      assert.ok(!on.includes('Enzonic中转'), target);
       const 组段 = on.split('name: "' + ROUTE64_GROUP_NAME + '"')[1];
       assert.ok(组段.includes(ROUTE64_NODE_NAME) && 组段.includes(ROUTE64_RELAY_NODE_NAME), target);
-      // 中转组只收 Trojan（2026-12-19 VPS 实测 Reality/Hy2/WS 承载 WG 均失败）
-      const 中转段 = on.split('name: "' + ROUTE64_RELAY_VIA + '"')[1].split('name: "')[0];
-      assert.ok(中转段.includes('Trojan') && !中转段.includes('Hysteria2'), target);
     }
-    const sb = JSON.parse(await sub(BOTH_ON, 'singbox'));
+    const sb = JSON.parse(await sub(ON, 'singbox'));
     assert.equal(sb.endpoints.length, 2);
     assert.equal(sb.endpoints[1].tag, ROUTE64_RELAY_NODE_NAME);
-    assert.equal(sb.endpoints[1].detour, ROUTE64_RELAY_VIA);
+    assert.equal(sb.endpoints[1].peers[0].address, ROUTE64_RELAY_SERVER);
+    assert.equal(sb.endpoints[1].detour, undefined);
     const select = sb.outbounds.find(o => o.tag === 'select');
     assert.ok(select.outbounds.includes(ROUTE64_RELAY_NODE_NAME));
-    const 中转组 = sb.outbounds.find(o => o.tag === ROUTE64_RELAY_VIA);
-    assert.deepEqual(中转组.outbounds, ['🇫🇷 Enzonic欧洲·Trojan']);
-  });
-  // Enzonic 缺席：无中转节点（既有逐字不变断言覆盖关闭态）
-  await 注入环境(async () => {
-    const on = await sub(ON, 'clash');
-    assert.ok(!on.includes('中转'));
-    assert.ok(!on.includes('dialer-proxy'));
   });
 });
