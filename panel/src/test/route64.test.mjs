@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { createSubscriptionEngine } from '../engine.mjs';
-import { ROUTE64_GROUP_NAME, ROUTE64_NODE_NAME, ROUTE64_PROBE_URL, resolveRoute64Node } from '../route64.mjs';
+import { ROUTE64_GROUP_NAME, ROUTE64_NODE_NAME, ROUTE64_PROBE_URL, ROUTE64_RELAY_NODE_NAME, ROUTE64_RELAY_VIA, resolveRoute64Node } from '../route64.mjs';
 
 const UUID = '351c9981-04b6-4103-aa4b-864aa9c91469';
 const BASE = { ae: 'yes', epd: 'no', epi: 'yes', egi: 'no', ena: 'no', ev: 'yes', jk: 'yes', yx: '104.16.1.1:443#手填节点' };
@@ -108,5 +108,53 @@ test('singbox：开启含 endpoint 且进主 selector；关闭逐字不变', asy
     assert.ok(select.outbounds.includes(ROUTE64_NODE_NAME));
     const noKey = await sub({ ...BASE, route64Enabled: 'yes' }, 'singbox');
     assert.equal(noKey, off);
+  });
+});
+
+const ENZONIC_CLASH_FIXTURE = [
+  'proxies:',
+  '  - {name: "Europe 1 · Hysteria2", type: hysteria2, server: "eu1.example.invalid", port: 21401, password: "fakepassword", sni: "eu1.example.invalid", alpn: [h3]}',
+  'proxy-groups:',
+  '  - {name: Enzonic, type: select, proxies: [Auto]}',
+  ''
+].join('\n');
+const ENZONIC_SINGBOX_FIXTURE = JSON.stringify({ outbounds: [
+  { type: 'hysteria2', tag: 'Europe 1 · Hysteria2', server: 'eu1.example.invalid', server_port: 21401, password: 'fakepassword', tls: { enabled: true, server_name: 'eu1.example.invalid', alpn: ['h3'] } },
+  { type: 'direct', tag: 'direct' }
+]});
+const BOTH_ON = { ...ON, enzonicEnabled: 'yes', enzonicSubUrl: 'https://proxy.example.invalid/sub/faketoken000' };
+
+async function 注入Enzonic(fn) {
+  globalThis.__CFDIRECT_ENZONIC_DEPS__ = {
+    resetCache: true, kv: null,
+    fetchImpl: async url => {
+      if (globalThis.__CFDIRECT_ENZONIC_DEPS__) globalThis.__CFDIRECT_ENZONIC_DEPS__.resetCache = false;
+      return new Response(String(url).includes('format=singbox') ? ENZONIC_SINGBOX_FIXTURE : ENZONIC_CLASH_FIXTURE, { status: 200 });
+    }
+  };
+  try { return await 注入环境(fn); } finally { delete globalThis.__CFDIRECT_ENZONIC_DEPS__; }
+}
+
+test('中转：Enzonic 在场时 clash/vg 组内双节点、singbox 双 endpoint；缺席不发', async () => {
+  await 注入Enzonic(async () => {
+    for (const target of ['clash', 'vg']) {
+      const on = await sub(BOTH_ON, target);
+      assert.ok(on.includes('dialer-proxy: "' + ROUTE64_RELAY_VIA + '"'), target);
+      assert.ok(on.includes(ROUTE64_RELAY_NODE_NAME), target);
+      const 组段 = on.split('name: "' + ROUTE64_GROUP_NAME + '"')[1];
+      assert.ok(组段.includes(ROUTE64_NODE_NAME) && 组段.includes(ROUTE64_RELAY_NODE_NAME), target);
+    }
+    const sb = JSON.parse(await sub(BOTH_ON, 'singbox'));
+    assert.equal(sb.endpoints.length, 2);
+    assert.equal(sb.endpoints[1].tag, ROUTE64_RELAY_NODE_NAME);
+    assert.equal(sb.endpoints[1].detour, ROUTE64_RELAY_VIA);
+    const select = sb.outbounds.find(o => o.tag === 'select');
+    assert.ok(select.outbounds.includes(ROUTE64_RELAY_NODE_NAME));
+  });
+  // Enzonic 缺席：无中转节点（既有逐字不变断言覆盖关闭态）
+  await 注入环境(async () => {
+    const on = await sub(ON, 'clash');
+    assert.ok(!on.includes('中转'));
+    assert.ok(!on.includes('dialer-proxy'));
   });
 });

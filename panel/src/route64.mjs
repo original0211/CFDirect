@@ -10,6 +10,15 @@ export const ROUTE64_NODE_NAME = '🇯🇵 Route64东京-WG';
 // 该组而非裸节点。mihomo ip-version 只影响节点 server 域名解析（官方
 // 文档 config/proxies），server 是 IP 字面量时不适用，故不用。
 export const ROUTE64_GROUP_NAME = '🇯🇵 Route64东京';
+// 中转变体（2026-12-19 Brody 国内直连 UDP 打不开后加）：同参数 WG 节点
+// 加 dialer-proxy 指向 ♻️ Enzonic自动 组，WG 的 UDP 经 Enzonic 节点
+// （Hy2/Reality/Trojan 均可承载 UDP）转发到东京 endpoint。mihomo 官方
+// WG 文档列 dialer-proxy 且可填 proxy-group；源码 wgSingDialer.ListenPacket
+// 经 proxydialer 走代理 ListenPacket（UDP）。sing-box endpoint 同理用
+// detour 指向 Enzonic 自动组 tag。仅 Enzonic 本轮在场时渲染（engine/
+// singbox 门控），缺席则不发、输出逐字不变。
+export const ROUTE64_RELAY_NODE_NAME = '🇯🇵 Route64东京·中转';
+export const ROUTE64_RELAY_VIA = '♻️ Enzonic自动';
 export const ROUTE64_PROBE_URL = 'https://ipv6.google.com/generate_204';
 
 const ROUTE64_SERVER = '84.75.178.7';
@@ -27,31 +36,40 @@ export function resolveRoute64Node(config = {}) {
   if (!TRUTHY(config.route64Enabled)) return null;
   const privateKey = String(config.route64PrivateKey || '').trim();
   if (!KEY_PATTERN.test(privateKey)) return null;
-  return {
-    name: ROUTE64_NODE_NAME,
-    clashLine: '  - {name: ' + JSON.stringify(ROUTE64_NODE_NAME)
+  const clashLine = name => '  - {name: ' + JSON.stringify(name)
       + ', type: wireguard, server: ' + ROUTE64_SERVER
       + ', port: ' + ROUTE64_PORT
       + ', ipv6: ' + JSON.stringify(ROUTE64_ADDRESS.split('/')[0])
       + ', private-key: ' + JSON.stringify(privateKey)
       + ', public-key: ' + JSON.stringify(ROUTE64_PUBLIC_KEY)
       + ', allowed-ips: ["::/0"], udp: true, mtu: ' + ROUTE64_MTU
-      + ', persistent-keepalive: ' + ROUTE64_KEEPALIVE + '}',
-    // sing-box 现行 schema：WireGuard 是 endpoints[] 一员（非 outbound），
-    // tag 进主 selector 即可选（官方文档 configuration/endpoint/wireguard）。
-    singboxEndpoint: {
-      type: 'wireguard',
-      tag: ROUTE64_NODE_NAME,
-      mtu: ROUTE64_MTU,
-      address: [ROUTE64_ADDRESS],
-      private_key: privateKey,
-      peers: [{
-        address: ROUTE64_SERVER,
-        port: ROUTE64_PORT,
-        public_key: ROUTE64_PUBLIC_KEY,
-        allowed_ips: ['::/0'],
-        persistent_keepalive_interval: ROUTE64_KEEPALIVE
-      }]
-    }
+      + ', persistent-keepalive: ' + ROUTE64_KEEPALIVE
+      + (name === ROUTE64_RELAY_NODE_NAME ? ', dialer-proxy: ' + JSON.stringify(ROUTE64_RELAY_VIA) : '')
+      + '}';
+  // sing-box 现行 schema：WireGuard 是 endpoints[] 一员（非 outbound），
+  // tag 进主 selector 即可选（官方文档 configuration/endpoint/wireguard）；
+  // endpoint 支持 detour 指向 outbound tag（中转版指向 Enzonic 自动组）。
+  const singboxEndpoint = (tag, detour) => ({
+    type: 'wireguard',
+    tag,
+    ...(detour ? { detour } : {}),
+    mtu: ROUTE64_MTU,
+    address: [ROUTE64_ADDRESS],
+    private_key: privateKey,
+    peers: [{
+      address: ROUTE64_SERVER,
+      port: ROUTE64_PORT,
+      public_key: ROUTE64_PUBLIC_KEY,
+      allowed_ips: ['::/0'],
+      persistent_keepalive_interval: ROUTE64_KEEPALIVE
+    }]
+  });
+  return {
+    name: ROUTE64_NODE_NAME,
+    relayName: ROUTE64_RELAY_NODE_NAME,
+    clashLine: clashLine(ROUTE64_NODE_NAME),
+    relayClashLine: clashLine(ROUTE64_RELAY_NODE_NAME),
+    singboxEndpoint: singboxEndpoint(ROUTE64_NODE_NAME, null),
+    relaySingboxEndpoint: singboxEndpoint(ROUTE64_RELAY_NODE_NAME, ROUTE64_RELAY_VIA)
   };
 }
